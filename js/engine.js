@@ -156,6 +156,7 @@ export function observations(prof, byId) {
     for (const l of mk) for (const [k, w] of l) obs.push({ kind: 'asp', y: 1.6 * w, at: [[1, { t: T[k], g }]], n: 4 * Math.max(1, mk.length / FEW) }); // отметил двадцать пунктов — каждый говорит меньше, чем один из двух
   }
   for (const p of Object.values(prof.pairs || {})) {
+    if (p.none) { for (const v of [p.a, p.b]) { const x = !p.tr && byId.get(v); if (p.tr) obs.push({ kind: 'asp', y: -1.3, at: [[1, { t: v }]], n: 3 }); else if (x) obs.push({ kind: 'skip', y: -1, at: [[1, { x }]], n: 4 }); } continue; } // «ничего из этого»: оба не моё, а не «всё равно»
     if (p.tr) { if (p.win !== 0) obs.push({ kind: 'pair', y: 1.3 * p.win, at: [[1, { t: p.a }], [-1, { t: p.b }]], n: 3 }); continue; }
     const a = byId.get(p.a), b = byId.get(p.b); if (!a || !b) continue;
     if (p.win !== 0) obs.push({ kind: 'pair', y: 1.4 * p.win, at: [[1, { x: a }], [-1, { x: b }]], n: 2.2 });

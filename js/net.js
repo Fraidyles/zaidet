@@ -57,26 +57,27 @@ function best(L, film) {
 }
 const YT = /^[\w-]{11}$/;
 async function trailer(imdb, film, yt, run) {
-  const look = async ids => (await Promise.all(ids.map(v => run('YouTube', () => alive(v))))).filter(Boolean), own = look(yt); let a = null;
+  const look = async ids => (await Promise.all(ids.map(v => run('YouTube', () => alive(v))))).filter(Boolean), own = look(yt); let a = null, words = '';
   if (/^tt\d+$/.test(imdb || '')) {
-    a = best(await look(((await run('Cinemeta', () => get(`https://v3-cinemeta.strem.io/meta/${film ? 'movie' : 'series'}/${imdb}.json`)))?.meta?.trailers || []).map(v => v.source).filter(v => YT.test(v || '')).slice(0, 5)), film);
+    const meta = (await run('Cinemeta', () => get(`https://v3-cinemeta.strem.io/meta/${film ? 'movie' : 'series'}/${imdb}.json`)))?.meta; words = meta?.description || '';
+    a = best(await look((meta?.trailers || []).map(v => v.source).filter(v => YT.test(v || '')).slice(0, 5)), film);
     if (!a || a.s) { const k = await run('KinoCheck', () => get(`https://api.kinocheck.com/${film ? 'movies' : 'shows'}?imdb_id=${imdb}&language=en`).catch(e => { if (e.code === 404) return null; throw e; })), b = k && best(await look([...new Set([k.trailer, ...(k.videos || []).filter(v => (v.categories || []).includes('Trailer'))].map(v => v?.youtube_video_id).filter(v => YT.test(v || '')))].slice(0, 3)), film); a = [a, b].filter(Boolean).sort((p, q) => (p.s || 0) - (q.s || 0))[0] || null; }
   }
-  return [a || best(await own, film), await own];
+  return [a || best(await own, film), await own, words]; // words — короткое описание на английском, когда русского нет
 }
 function cut(ps, lim) { const s = ps.join(' '); if (s.length <= lim) return s; const e = [...s.matchAll(/[.!?…]["»)]?(?=\s+["«(]?[А-ЯЁA-Z])/g)].map(m => m.index + m[0].length).filter(i => i <= lim && !/[А-ЯЁA-Z]\.$/.test(s.slice(0, i))).at(-1); return e > 90 ? s.slice(0, e) : s.slice(0, s.lastIndexOf(' ', lim)).replace(/[ ,;:—]+$/, '') + '…'; }
 
 async function live(x, run) {
   const film = !!x.film, b = await run('Описание', () => story(x.id)) || {}, tv = /^s\d+$/.test(x.id) ? x.id.slice(1) : b.tm || '';
   const tq = tv ? run('TVmaze', () => get(`https://api.tvmaze.com/shows/${tv}?embed[]=cast&embed[]=crew&embed[]=images`)) : null, ownYt = [...new Set(b.yt || [])].filter(v => YT.test(v)).slice(0, 4);
-  const early = b.im ? trailer(b.im, film, ownYt, run) : null, t = await tq || {}, emb = t._embedded || {}, [tr, L] = await (early || trailer(t.externals?.imdb, film, ownYt, run));
+  const early = b.im ? trailer(b.im, film, ownYt, run) : null, t = await tq || {}, emb = t._embedded || {}, [tr, L, words] = await (early || trailer(t.externals?.imdb, film, ownYt, run));
   const tc = (emb.cast || []).map(a => ({ n: a.person.name, l: '', r: a.character?.name || '', i: a.person.image?.medium || '' })); let c = b.cast || [];
   if (!(c.length > 2 && c.slice(0, 12).filter(a => a.r).length > 2) && tc.length > 2 && c.length < 3) c = tc;
   c = [...new Map(c.map(a => [a.n, a])).values()].slice(0, 12); const ph = await run('Википедия', () => faces(c.map(a => a.l))) || {};
   const whole = film && L.find(v => !TRAILER.test(v.t) && v.by !== 'YouTube Movies' && /мосфильм|mosfilm|ленфильм|lenfilm|союзмульт|soyuzmult|студи[яи] горького|gorky/i.test(v.by));
-  const creators = (emb.crew || []).filter(a => a.type === 'Creator').map(a => a.person.name).slice(0, 3), about = b.about || b.lead || '', en = about ? '' : plain(t.summary);
+  const creators = (emb.crew || []).filter(a => a.type === 'Creator').map(a => a.person.name).slice(0, 3), about = b.about || b.lead || '', en = about ? '' : plain(t.summary) || words;
   return { about, full: b.about && (b.full || []).reduce((n, a) => n + (a.p || '').length, 0) > about.length + 40 ? b.full : [], spoil: true, en,
-    src: b.t ? { t: 'Википедия', u: 'https://ru.wikipedia.org/wiki/' + encodeURIComponent(b.t.replace(/ /g, '_')) } : t.url ? { t: 'TVmaze', u: t.url } : null, castT: x.toon ? 'Кто озвучивал' : 'В ролях', castS: '',
+    src: b.t ? { t: 'Википедия', u: 'https://ru.wikipedia.org/wiki/' + encodeURIComponent(b.t.replace(/ /g, '_')) } : t.url ? { t: 'TVmaze', u: t.url } : b.im ? { t: 'IMDb', u: `https://www.imdb.com/title/${b.im}/` } : null, castT: x.toon ? 'Кто озвучивал' : 'В ролях', castS: '',
     cast: c.map(a => ({ n: a.n, r: a.r, i: ph[a.l] || a.i || '' })), crew: b.crew?.length ? b.crew : creators.length ? [['Создатель', creators.join(', ')]] : [], trailer: tr, video: whole ? [{ id: whole.id, t: whole.t, kind: 'full' }] : [],
     shots: (emb.images || []).filter(a => a.type === 'background' && a.resolutions?.medium).slice(0, 9).map(a => ({ s: a.resolutions.medium.url, b: a.resolutions.original.url })) };
 }

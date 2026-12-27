@@ -50,7 +50,7 @@ export function useful(cat, type, c) {
   m.set(type, ok); return ok;
 }
 const S = new Map(SORTS.map(s => [s[0], s])), col = new Intl.Collator('ru');
-const norm = s => (s || '').toLowerCase().replace(/ё/g, 'е');
+import { byName } from './name.js';
 export function pass(x, on, c, skip) {
   for (const g of GROUPS) {
     const sel = on[g.id]; if (!sel || g.id === skip) continue; let any = false, hit = false;
@@ -61,7 +61,8 @@ export function pass(x, on, c, skip) {
 }
 // Первая ступень «шанс» делится на полосы по 5%, иначе вторая ступень никогда бы не сработала
 export function query(cat, st, c) {
-  const q = norm(st.q).trim(), ask = q || Object.values(st.on.from || {}).some(v => v > 0) || st.on.mine?.seen, L = cat.filter(x => (!q || norm(x.t).includes(q) || norm(x.o).includes(q)) && (ask || !c.ban?.(x)) && pass(x, st.on, c));
+  if (st.q.trim()) { const L = byName(cat, st.q), t = Object.entries(st.on.type || {}).filter(e => e[1] > 0).map(e => e[0]); return t.length ? [...L.filter(x => t.includes(kind(x))), ...L.filter(x => !t.includes(kind(x)))] : L; } // ищут по названию — показываем всё, что нашлось, и просмотренное тоже
+  const ask = Object.values(st.on.from || {}).some(v => v > 0) || st.on.mine?.seen, L = cat.filter(x => (ask || !c.ban?.(x)) && pass(x, st.on, c));
   const keys = st.sort.map(([k, d], i) => { const f = S.get(k)[2], last = i === st.sort.length - 1; return [last ? f : k === 'p' ? (x, c) => Math.round(f(x, c) * 20) : k === 'sc' ? (x, c) => { const v = f(x, c); return v === null ? v : Math.round(v * 2); } : k === 'pop' || k === 'new' ? (x, c) => { const v = f(x, c); return v === null ? v : Math.round(v * (k === 'new' ? 5 : .1)); } : k === 'len' ? x => Math.round(Math.log2(total(x) + 1) * 2) : f, d]; });
   const rows = L.map(x => [x, keys.map(k => k[0](x, c)), c.p(x)]);
   rows.sort((a, b) => { for (let i = 0; i < keys.length; i++) { const u = a[1][i], v = b[1][i]; if (u === v) continue; if (u === null || u === undefined) return 1; if (v === null || v === undefined) return -1; return (typeof u === 'string' ? col.compare(u, v) : u - v) * keys[i][1]; } return b[2] - a[2]; });

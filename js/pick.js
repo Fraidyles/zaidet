@@ -1,6 +1,7 @@
 // Подбор: контекст вечера + прогноз вкуса → три варианта, причины, риски и вопросы для уточнения
 import { stories, med, TRAITS, T, total, firstLen, kind, banned } from './engine.js';
 import { slow } from './catalog.js';
+import { eq, byName } from './name.js';
 
 export const MOODS = [['Лёгкое', { H: 1, D: -1 }], ['Поржать', { H: 1.6 }], ['Экшн', { A: 1, P: 1 }], ['С первой серии', { K: 1 }], ['Умное', { M: 1 }], ['Имба-герой', { O: 1 }],
   ['Эпичное', { W: 1, S: 1 }], ['Душевное', { E: 1 }], ['Уютное', { Z: 1, D: -1 }], ['Мрачное', { D: 1 }], ['Жуткое', { F: 1 }], ['Романтика', { R: 1 }]];
@@ -12,8 +13,6 @@ const WORDS = [[/л[её]гк|ненапряж|расслаб/, { H: 1, D: -1 }]
 const GENRE = [[/супер-?геро|марвел|комикс/, 'Супергерои'], [/спорт|баскетбол|футбол|волейбол|бокс/, 'Спорт'], [/медиц|врач|больниц|доктор/, 'Медицина'], [/школ|старшеклас/, 'Школа'], [/музык|групп[аыу]|айдол/, 'Музыка'], [/войн|воен/, 'Военное'], [/историческ/, 'История'], [/фантаст|космос|космич/, 'Фантастика'], [/кримин|мафи|бандит|гангстер/, 'Криминал'], [/исекай/, 'Исекай']];
 const norm = s => s.toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9]+/g, ' ').trim();
 
-// совпадение слов с учётом падежей: «агента кима» = «Агент Ким»
-const eq = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; const n = Math.min(a.length, b.length); return Math.abs(a.length - b.length) < 4 && i >= Math.max(n < 4 ? n : 3, n - 2); };
 export function findTitle(q, cat, strict) {
   const w = norm(q).split(' ').filter(Boolean); let best = null;
   for (const x of cat) for (const name of [x.t, x.o]) { const n = norm(name || '').split(' ').filter(Boolean); if (!n.length) continue;
@@ -21,7 +20,7 @@ export function findTitle(q, cat, strict) {
     if (!k || len < 3 || (k === 1 && n.length > 1 && w[0].length < 5)) continue;
     if (strict && k < w.length) continue; // при равном совпадении ниже выигрывает тот, что известнее
     const v = k * 10 - (n.length - k) + (k === n.length ? 6 : 0) + (x.pop ?? 50) / 34; if (!best || v > best.v) best = { v, x }; }
-  return best && best.x;
+  return best ? best.x : byName(cat, q, { top: 1 })[0] || null;
 }
 export function parse(text, cat) {
   const c = { need: {}, types: new Set(), kor: false, like: null, epMax: 0, minMax: 0, time: '', got: [] };
@@ -130,6 +129,8 @@ export const DUEL = [['K', 'M', 'Цепляет с первых минут', 'Р
   ['G', 'E', 'Жёстко, без цензуры', 'Без крови, но пробирает до слёз'], ['P', 'W', 'Летит, некогда вздохнуть', 'Не спешит, даёт рассмотреть мир'], ['D', 'Z', 'Герои могут погибнуть в любой момент', 'Знаю, что всё кончится хорошо'],
   ['O', 'M', 'Скрытый силач раскидывает всех', 'Хитрец всех переигрывает'], ['E', 'A', 'Пара сцен, от которых ком в горле', 'Пара боёв, которые пересматриваешь']];
 const nextDuel = (m, seenQ) => { const c = DUEL.map(([a, b, ta, tb]) => ({ a: T[a], b: T[b], ta, tb, key: `t:${a}${b}` })).filter(q => !(q.key in seenQ)).map(q => ({ ...q, v: m.diffVar({ t: q.a }, { t: q.b }) })).sort((a, b) => b.v - a.v)[0]; return c && { kind: 'duel', ...c }; };
+// ответ на вопрос «или-или»: 1, -1, 0 — одинаково, none — ничего из этого; пару тайтлов, которую не хочется, неделю не предлагаем
+export const answer = (q, v) => { const w = v === 'none' ? { win: 0, none: 1 } : { win: +v }; return q.kind === 'pair' ? [{ c: 'pairs', k: q.key, v: { a: q.a.id, b: q.b.id, ...w } }, ...(w.none ? [q.a, q.b].map(x => ({ c: 'skip', k: x.id, v: { why: 'later', r: 'none', at: Date.now() } })) : [])] : [{ c: 'pairs', k: q.key, v: { tr: 1, a: q.a, b: q.b, ...w } }]; };
 export const duel = (m, prof) => nextDuel(m, prof.pairs || {});
 export function question(m, prof, cat, byId, n, known) {
   const seenQ = prof.pairs || {}, meta = prof.meta || {}, kinds = m.n < 6 ? ['seen', 'duel', 'seen', 'pair'] : ['detail', 'duel', 'pair', 'seen'];

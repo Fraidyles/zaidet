@@ -1,6 +1,7 @@
 import { prep, train, TRAITS, T, PLUS, MINUS, reasons, topicOf, stories, total, firstLen, kind, kindName, watched, banned, BANS } from './engine.js';
-import { MOODS, TIMES, DESCRIBE, parse, rank, three, why, question, traitsFrom, findTitle, sameTaste, samples } from './pick.js';
+import { MOODS, TIMES, DESCRIBE, parse, rank, three, why, question, traitsFrom, sameTaste, samples, answer } from './pick.js';
 import { KNOWN } from './known.js';
+import { byName, words } from './name.js';
 import { colors, paint } from './color.js';
 import { GROUPS, PANEL, WAYS, MOODWAYS, wayName, useful, query, label, count, slow, start, lead } from './catalog.js';
 import * as card from './card.js';
@@ -83,7 +84,7 @@ function drawFilters() {
 }
 async function drawResults(scroll) {
   const c = context(); if (c.like) { const id = c.like.id; if (!kins.has(id)) { await kin8(id); if (context().like?.id !== id) return; } c.near = kins.get(id).map(i => i.slice(1)); }
-  const ps = ui.who.map(P), ms = ui.who.map(i => M(i)), list = rank(cat, ms, ps, c, ui.hidden); cur = three(list, ms); at = 0; all = list.length; ui.got = c.got.join(', ');
+  const ps = ui.who.map(P), ms = ui.who.map(i => M(i)), list = rank(cat, ms, ps, c, ui.hidden); cur = three(list, ms); at = 0; all = list.length; ui.got = c.got.join(', '); ui.named = ui.text.trim().length > 1 && !c.like ? byName(cat, ui.text, { soft: !ui.got, top: 3 }) : []; if (ui.got && ui.named.length) ui.named = ui.named.filter(x => [x.t, x.o].some(t => words(t).join(' ') === words(ui.text).join(' ')));
   const mine = cur; await Promise.race([Promise.all(cur.map(q => colors(q.x))), new Promise(r => setTimeout(r, 900))]); if (mine !== cur || !$('#show')) return;
   $('#tabs3').innerHTML = cur.map((q, i) => `<button data-act="tab3" data-v="${i}" data-c="${q.x.id}" aria-label="${esc(q.x.t)}, ${pct(q.p)}%"><b>${pct(q.p)}%</b><span>${esc(q.x.t.length > 24 ? q.x.t.split(/[:,.] /)[0] : q.x.t)}</span></button>`).join('') + (cur.length ? `<button class="nx" data-act="more"><span>Другие</span></button>` : ''); tint($('#tabs3'));
   drawShow(); if (scroll && innerWidth < 861) $('#big').scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
@@ -96,7 +97,7 @@ function facts(x, ps, chances) {
   return `<p class="bill">${bill.join(' ')}</p>${start(x) ? `<p><b>Начало.</b> ${start(x)[1]}${x.gw ? ': ' + esc(x.gw[0].toLowerCase() + x.gw.slice(1)) : ''}.</p>` : ''}${lead(x) ? `<p><b>Герои.</b> ${lead(x)}.</p>` : ''}${w.risk.length ? `<p><b>Риск.</b> ${esc(w.risk.join(' '))}</p>` : ''}${dc === 'ok' ? '' : `<p><b>Озвучка.</b> ${esc(dt.replace(/^Озвучка почти/, 'Почти').replace(/^Озвучку проверь: не/, 'Не'))}. <a href="https://www.google.com/search?q=${encodeURIComponent(x.t + ' ' + (x.y || '') + ' русская озвучка')}" target="_blank" rel="noopener">Проверить</a></p>`}${x.film && !(x.lo > 1) ? '' : `<p>${x.film ? '' : esc(cap1(meta(x))) + '.'}${x.lo > 1 ? ' Тайтл редкий, знаю его только по описанию, поэтому прогноз грубее.' : ''}</p>`}`;
 }
 async function drawShow() {
-  const q = cur[at], box = $('#show'), got = ui.text ? `<p class="got">${ui.got ? 'Понял так: ' + esc(ui.got) : 'Не разобрал запрос, показываю по твоему вкусу. Попробуй словами: умное, без романтики, как «Наруто».'}</p>` : '';
+  const q = cur[at], box = $('#show'), got = ui.text ? (ui.named.length ? `<div class="named"><p>${ui.named.length > 1 ? 'Нашёл по названию:' : 'Вот он:'}</p>${ui.named.map(x => { const r = P().ratings[x.id]?.s; return `<button class="nm" data-act="title" data-v="${x.id}" data-c="${x.id}">${poster(x)}<span><b>${esc(x.t)}</b><small>${[x.y, kindName(x), r ? 'твоя оценка ' + r : watched(P(), x.id) ? 'ты смотрел' : ''].filter(Boolean).join(', ')}</small></span></button>`; }).join('')}</div>` : '') + `<p class="got">${ui.named.length && !ui.got ? 'А по твоему вкусу:' : ui.got ? 'Понял так: ' + esc(ui.got) : 'Не разобрал запрос, показываю по твоему вкусу. Попробуй словами: умное, без романтики, как «Наруто».'}</p>` : '';
   if (!q) { box.innerHTML = `${got}<h1 class="lock" id="lock" data-t="Пусто"></h1><p class="pt">Под такой запрос ничего нет${ui.hidden.size ? ', либо всё уже показал' : ''}.</p><div class="acts">${cta('Сбросить условия', 'reset')}</div>`; $('#big').innerHTML = ''; paint(document.body, { f: '#fff', i: '#000', p: '#000' }); return lockup(); }
   const x = q.x, ps = ui.who.map(P), w = why(x, M(ui.who[0]), byId), long = x.t.length > 34 && x.t.includes(': '), main = long ? x.t.slice(0, x.t.indexOf(': ')) : x.t.replace(/(?<=\S) \(\d{4}\)$/, ''), c = await colors(x); if (q !== cur[at] || !$('#show')) return;
   paint(document.body, c);
@@ -147,7 +148,7 @@ function drawPick() {
 const NOUN = { film: ['фильм', 'фильма', 'фильмов'], anime: ['аниме', 'аниме', 'аниме'], series: ['сериал', 'сериала', 'сериалов'], toon: ['мультфильм', 'мультфильма', 'мультфильмов'], '': ['вариант', 'варианта', 'вариантов'] };
 const MINE = { new: n => n % 10 === 1 && n % 100 !== 11 ? ', который ты не смотрел' : ', которые ты не смотрел', seen: () => ' из просмотренного', more: () => ' из продолжений виденного', watch: () => ' — смотришь сейчас', skip: () => ' из отложенного' };
 function drawCat(controls) {
-  const st = ui.cat, c = ctx(new Set(Object.keys(st.on.type || {}))); found = query(cat, st, c); const wide = !found.length && st.q.trim() ? query(cat, { ...st, on: {} }, c) : []; if (wide.length) found = wide; shown = 0; ls.set('cat2', { on: st.on, sort: st.sort });
+  const st = ui.cat, c = ctx(new Set(Object.keys(st.on.type || {}))); found = query(cat, st, c); const wide = !!st.q.trim(); shown = 0; ls.set('cat2', { on: st.on, sort: st.sort });
   const ty = Object.entries(st.on.type || {}).filter(e => e[1]), type = ty.length === 1 && ty[0][1] > 0 ? ty[0][0] : '', mine = Object.keys(st.on.mine || {}).find(k => st.on.mine[k] > 0), n = count({ ...st.on, type: {}, mine: {} }), num = k => k.toLocaleString('ru');
   if (controls) {
     $('#secs').innerHTML = [['', 'Всё'], ...GROUPS[0].o].map(o => chip(o[1], type === o[0], 'sec', o[0])).join('');
@@ -158,12 +159,12 @@ function drawCat(controls) {
   }
   if ($('#cshow')) $('#cshow').textContent = found.length ? 'Показать ' + num(found.length) : 'Ничего нет';
   const on = GROUPS.flatMap(g => g.id === 'type' || g.id === 'mine' ? [] : g.o.filter(o => st.on[g.id]?.[o[0]]).map(o => `<button class="tag" data-act="cfx" data-v="${g.id}|${o[0]}" aria-label="Убрать условие ${esc(o[1])}">${st.on[g.id][o[0]] < 0 ? 'без: ' : ''}${o[1].toLowerCase()} ×</button>`)).join(''), w = NOUN[type], k = found.length;
-  $('#fbar').innerHTML = wide.length ? `<p><b>${num(k)}</b> по всей базе: с фильтрами такого нет</p>` : `<p><b>${num(k)}</b> ${pl(k, ...w).replace(/^\d+ /, '')}${mine ? MINE[mine](k) : ''}</p>${on}${k > 1 ? '<button class="txt" data-act="lucky">Выбери за меня</button>' : ''}${n || st.sort.length > 1 || mine !== 'new' ? '<button class="txt" data-act="creset">Сбросить</button>' : ''}`;
+  $('#fbar').innerHTML = wide ? k ? `<p><b>${num(k)}</b> по названию, во всей базе</p>` : '' : `<p><b>${num(k)}</b> ${pl(k, ...w).replace(/^\d+ /, '')}${mine ? MINE[mine](k) : ''}</p>${on}${k > 1 ? '<button class="txt" data-act="lucky">Выбери за меня</button>' : ''}${n || st.sort.length > 1 || mine !== 'new' ? '<button class="txt" data-act="creset">Сбросить</button>' : ''}`;
   $('#wall').innerHTML = found.length ? '' : `<p class="none">${st.q.trim() ? 'Такого названия в базе нет. Его можно добавить на экране «Оценки».' : 'Под такое сочетание ничего нет. Убери одно из условий.'}</p>`; moreCat();
 }
 function moreCat() {
   const w = $('#wall'); if (!w || shown >= found.length) return; const c = ctx(), part = found.slice(shown, shown += 48), t = document.createElement('template');
-  t.innerHTML = part.map(x => { const l = label(ui.cat, x, c); return `<button class="tile" data-act="title" data-v="${x.id}" data-c="${x.id}">${poster(x)}<span class="tx"><b>${pct(c.p(x))}<i>%</i></b><span>${esc(x.t)}<small>${esc([x.y, brief(x).split(',')[0], l].filter(Boolean).join(', '))}</small></span></span></button>`; }).join(''); tint(t.content); w.append(t.content);
+  t.innerHTML = part.map(x => { const l = c.mine(x) ? 'твоя оценка' : c.seen(x) ? 'ты смотрел' : label(ui.cat, x, c); return `<button class="tile" data-act="title" data-v="${x.id}" data-c="${x.id}">${poster(x)}<span class="tx"><b>${c.mine(x) || pct(c.p(x)) + '<i>%</i>'}</b><span>${esc(x.t)}<small>${esc([x.y, brief(x).split(',')[0], l].filter(Boolean).join(', '))}</small></span></span></button>`; }).join(''); tint(t.content); w.append(t.content);
 }
 // С чего начинать историю: идём по предыдущим частям до самой первой
 const first = x => { for (let i = 0; i < 40 && byId.has(x.pre); i++) x = byId.get(x.pre); return x; };
@@ -205,12 +206,12 @@ function viewTaste() {
 }
 function drawDeck(fresh) {
   if (fresh || !ui.q) ui.q = question(M(), P(), cat, byId, ui.qn, known);
-  const q = ui.q, d = $('#deck'), foot = `<span>${ui.delta ? 'Сдвинулось: ' + esc(ui.delta) : 'Каждый ответ сразу меняет подбор'}</span><button class="txt" data-act="qskip">Пропустить</button>`;
+  const q = ui.q, d = $('#deck'), foot = `<span>${ui.delta ? 'Сдвинулось: ' + esc(ui.delta) : 'Каждый ответ сразу меняет подбор'}</span><button class="txt" data-act="qskip">${ui.q?.kind === 'detail' ? 'Ничего из этого' : 'Пропустить'}</button>`;
   if (!q) { d.innerHTML = '<h2>Вопросы кончились</h2><p>Дальше вкус уточняют оценки.</p>'; return; }
   const pan = (v, x, t, cap) => `<button class="pan" data-act="ans" data-v="${v}" ${x ? `data-c="${x.id}"` : ''}>${x?.img ? `<img src="${esc(pic(x, 'b'))}" alt="">` : ''}<span><b>${t}</b>${cap ? `<small>${cap}</small>` : ''}</span></button>`;
   d.removeAttribute('data-c'); d.removeAttribute('style');
-  if (q.kind === 'duel') { const [A, B] = samples(q, cat, k => !P().meta['no:' + k]); d.innerHTML = `<h2>Что тебе ближе?</h2><div class="pans">${pan(1, A, esc(q.ta), 'например, ' + esc(A.t))}${pan(-1, B, esc(q.tb), 'например, ' + esc(B.t))}</div><div class="df"><button class="txt" data-act="ans" data-v="0">Одинаково</button>${foot}</div>`; }
-  else if (q.kind === 'pair') d.innerHTML = `<h2>Что включил бы раньше?</h2><div class="pans">${[[1, q.a], [-1, q.b]].map(([v, x]) => pan(v, x, esc(x.t), esc(x.p || meta(x)))).join('')}</div><div class="df"><button class="txt" data-act="ans" data-v="0">Одинаково</button>${foot}</div>`;
+  if (q.kind === 'duel') { const [A, B] = samples(q, cat, k => !P().meta['no:' + k]); d.innerHTML = `<h2>Что тебе ближе?</h2><div class="pans">${pan(1, A, esc(q.ta), 'например, ' + esc(A.t))}${pan(-1, B, esc(q.tb), 'например, ' + esc(B.t))}</div><div class="df"><button class="txt" data-act="ans" data-v="0">Одинаково</button><button class="txt" data-act="ans" data-v="none">Ничего из этого</button>${foot}</div>`; }
+  else if (q.kind === 'pair') d.innerHTML = `<h2>Что включил бы раньше?</h2><div class="pans">${[[1, q.a], [-1, q.b]].map(([v, x]) => pan(v, x, esc(x.t), esc(x.p || meta(x)))).join('')}</div><div class="df"><button class="txt" data-act="ans" data-v="0">Одинаково</button><button class="txt" data-act="ans" data-v="none">Ничего из этого</button>${foot}</div>`;
   else { const x = q.x, seen = q.kind === 'seen', off = !seen && Math.abs(q.y - q.m) > .9, hi = q.y >= 7, L = (id, t) => `<div class="ws" id="${id}">${aspects(x, t, new Set(), 'dchip')}</div>`; d.dataset.c = x.id;
     d.innerHTML = `<div class="one">${poster(x, '', true)}<div>${seen ? `<h2>Смотрел ${qt(x.t)}?</h2><p>${esc(x.p || meta(x))}</p><div class="verd">${[[10, 'Огонь'], [8, 'Зашло'], [6, 'Так себе'], [4, 'Не зашло'], [0, 'Не видел']].map(a => `<button data-act="ans" data-v="${a[0]}">${a[1]}</button>`).join('')}</div>`
       : `<h2>${qt(x.t)} — ${q.y}. ${hi ? 'Что зацепило?' : 'Что не так?'}</h2><p>${off ? `По остальным оценкам я ждал ${q.m.toFixed(1).replace('.', ',')}, то есть ${q.y > q.m ? 'недооценил' : 'переоценил'}. Подскажи, в чём дело.` : 'Одного-двух пунктов хватит.'}</p>${L('dp', hi ? PLUS : MINUS)}<button class="txt" data-act="reveal">${hi ? 'А что не понравилось?' : 'Что всё-таки понравилось?'}</button>${L('dm', hi ? MINUS : PLUS).replace('class="ws"', 'class="ws" hidden')}${cta('Готово', 'ans', 'detail')}`}</div></div><div class="df">${foot}</div>`; }
@@ -250,8 +251,7 @@ function drawShelf() {
 let far = null;
 function drawFound() {
   const box = $('#found'), q = ui.find.trim().toLowerCase().replace(/ё/g, 'е'); if (q.length < 2) { box.innerHTML = ''; return; }
-  const n = s => (s || '').toLowerCase().replace(/ё/g, 'е'), loc = cat.filter(x => n(x.t).includes(q) || n(x.o).includes(q)).map(x => { const h = [n(x.t), n(x.o)]; return [h.some(t => t === q) ? 3 : h.some(t => t.startsWith(q)) ? 2 : h.some(t => t.includes(' ' + q)) ? 1 : 0, x.pop ?? 50, x]; }).sort((a, b) => b[0] - a[0] || b[1] - a[1]).slice(0, 12).map(r => r[2]);
-  if (!loc.length) { const g = findTitle(ui.find, cat, true); if (g) loc.push(g); }
+  const loc = byName(cat, q, { top: 12 });
   const web = far?.q === ui.find.trim() ? far.items.filter(x => !byId.has(x.id)) : null;
   box.innerHTML = `${loc.length ? `<div class="shelf">${loc.map(x => tile(x, P().ratings[x.id])).join('')}</div>` : `<p>В базе такого нет.</p>`}${web ? (web.length ? `<h3>Нашёл в сети</h3><div class="shelf">${web.map((x, i) => tile(x, null, 'addweb', i)).join('')}</div>` : `<p>${far.errors.length ? 'Поиск в сети не ответил, попробуй ещё раз.' : 'И в сети не нашёл. Проверь название.'}</p>`) + (far.errors.length && web.length ? '<p class="sub">Один из источников не ответил, список может быть неполным.</p>' : '') : `<button class="go" data-act="far">Искать в сети</button>`}`; tint(box);
 }
@@ -335,12 +335,12 @@ const act = {
   dchip: (v, b) => b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'),
   ans: async v => {
     const q = ui.q; let ops;
-    if (q.kind === 'duel') ops = [{ c: 'pairs', k: q.key, v: { tr: 1, a: q.a, b: q.b, win: +v } }]; else if (q.kind === 'pair') ops = [{ c: 'pairs', k: q.key, v: { a: q.a.id, b: q.b.id, win: +v } }];
+    if (q.kind === 'duel' || q.kind === 'pair') ops = answer(q, v);
     else if (q.kind === 'seen') { const pr = M().predict(q.x); ops = +v ? [{ c: 'ratings', k: q.x.id, v: { s: +v, at: Date.now(), pred: { m: +pr.m.toFixed(2), p: +pr.p.toFixed(3) } } }] : [{ c: 'meta', k: 'u:' + q.x.id, v: 1 }]; }
     else { const on = s => [...document.querySelectorAll(s + ' [aria-pressed="true"]')].map(b => b.dataset.v), a = on('#dp'), b = on('#dm'); if (!a.length && !b.length) return toast('Отметь хотя бы один пункт'); ops = [{ c: 'ratings', k: q.x.id, v: { ...P().ratings[q.x.id], plus: q.y >= 7 ? a : b, minus: q.y >= 7 ? b : a } }]; }
     ui.delta = await save(ops); ui.qn++; drawDeck(true); drawKnobs(); drawAcc();
   },
-  qskip: async () => { const q = ui.q; if (q.kind === 'detail') await save([{ c: 'meta', k: 'd:' + q.x.id, v: 1 }]); else if (q.kind === 'seen') await save([{ c: 'meta', k: 'u:' + q.x.id, v: 1 }]); else await save([{ c: 'pairs', k: q.key, v: q.kind === 'duel' ? { tr: 1, a: q.a, b: q.b, win: 0 } : { a: q.a.id, b: q.b.id, win: 0 } }]); ui.delta = ''; ui.qn++; drawDeck(true); },
+  qskip: async () => { const q = ui.q; if (q.kind === 'detail') await save([{ c: 'meta', k: 'd:' + q.x.id, v: 1 }]); else if (q.kind === 'seen') await save([{ c: 'meta', k: 'u:' + q.x.id, v: 1 }]); else await save(answer(q, 0)); ui.delta = ''; ui.qn++; drawDeck(true); },
   auto: async v => { await save([{ c: 'traits', k: v, v: null }]); drawKnobs(); }, tab: v => { ui.list = v; viewRated(); },
   far: async (v, b) => { const q = ui.find.trim(); b.disabled = true; b.textContent = 'Ищу…'; try { far = { q, ...await api('/api/find?q=' + encodeURIComponent(q)) }; } catch { far = { q, items: [], errors: ['сервер'] }; } drawFound(); },
   addweb: v => openAdd(far.items.filter(x => !byId.has(x.id))[+v]),
