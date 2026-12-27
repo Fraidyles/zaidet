@@ -16,6 +16,7 @@ export async function api(path, body) {
   if (path === '/api/custom') { const c = read(EXTRA, []); if (!body) return c; const n = [...c.filter(x => x.id !== body.id), body]; write(EXTRA, n); return { ok: 1, customRev: n.length }; }
   if (path === '/api/profile') { const pid = 'p' + (Math.max(0, ...Object.keys(s.profiles).map(k => +k.slice(1))) + 1); s.profiles[pid] = { id: pid, name: String(body.name).trim().slice(0, 24), ...Object.fromEntries(LISTS.map(k => [k, {}])) }; s.rev++; write(KEY, s); navigator.storage?.persist?.(); return { rev: s.rev, pid, profile: s.profiles[pid] }; }
   if (path === '/api/set') { const p = s.profiles[body.pid]; for (const o of body.ops) { p[o.c] ??= {}; if (o.v === null) delete p[o.c][o.k]; else p[o.c][o.k] = o.v; } s.rev++; write(KEY, s); return { rev: s.rev, pid: body.pid, profile: p }; }
+  if (path.startsWith('/api/like/')) { const id = path.slice(10), r = await fetch(`data/like/${part(id)}.json`); return r.ok ? (await r.json())[id] || [] : []; }
   if (path.startsWith('/api/find?q=')) return find(decodeURIComponent(path.slice(12)));
   if (path.startsWith('/api/more/')) { const id = path.slice(10), x = items?.get(id) || read(EXTRA, []).find(q => q.id === id); if (!x) throw new Error('нет такого тайтла'); return more(x); }
   throw new Error('не умею: ' + path);

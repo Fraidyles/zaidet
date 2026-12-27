@@ -56,7 +56,7 @@ export function rank(cat, models, profs, c, hidden = new Set()) {
   for (const x of cat) {
     if (hidden.has(x.id) || x.dub === 'no') continue;
     if (profs.some(p => p.ratings[x.id] || p.nodub[x.id] || p.watch[x.id] || (p.skip[x.id] && (p.skip[x.id].why !== 'later' || now - p.skip[x.id].at < 6048e5)))) continue;
-    if (banned(x, profs)) continue;
+    if (banned(x, profs, c.types)) continue;
     if (x.rec) continue; // нарезка сериала: лучше смотреть сам сериал
     if (x.pre || told.has(x.fam)) continue; // продолжения и пересказы виденного — не находка: они в каталоге под «Продолжения»
     const film = !!x.film, k = kind(x);
@@ -74,7 +74,7 @@ export function rank(cat, models, profs, c, hidden = new Set()) {
     if (c.like && x.id === c.like.id) continue;
     const pr = models.map(m => m.predict(x)), ps = pr.map(q => q.p), p = ps.length > 1 ? .7 * Math.min(...ps) + .3 * ps.reduce((a, b) => a + b) / ps.length : ps[0];
     let v = lg(p) + (Object.keys(c.need).length ? 5 * (f - .75) : 0) + dubOk[x.dub];
-    if (c.like) v += 3.2 * sameTaste(x, c.like) + (x.nb.has(c.like.id) ? 1.2 : 0) + (x.kor && c.like.kor ? .8 : 0);
+    if (c.like) v += (c.near?.length ? 1.2 : 3.2) * sameTaste(x, c.like) + (x.nb.has(c.like.id) ? 1.2 : 0) + (c.near?.includes(x.id) ? 5 - .15 * c.near.indexOf(x.id) : 0) + (x.kor && c.like.kor ? .8 : 0);
     out.push({ x, p, ps, sd: Math.max(...pr.map(q => q.sd)), m: pr[0].m, f, v });
   }
   return out.sort((a, b) => b.v - a.v);
@@ -83,8 +83,9 @@ export function three(list, models) {
   if (!list.length) return [];
   const a = { ...list[0], slot: 'Подходит лучше всего' }, rest = list.slice(1), res = [a];
   const known = r => Math.max(...models.map(m => m.because(r.x)[0]?.k || 0));
-  const bold = rest.slice(0, 90).filter(r => r.p >= Math.min(.42, a.p - .05) && sameTaste(r.x, a.x) < .72)
-    .map(r => ({ r, s: .75 * r.v + 1.5 * r.sd - 1.1 * known(r) + (kind(r.x) !== kind(a.x) ? .35 : 0) })).sort((p, q) => q.s - p.s)[0]?.r;
+  const n = Math.min(...models.map(m => m.n)), floor = n < 40 ? Math.max(.42, a.p - .08 - n / 200) : .42; // пока вкус едва знаком, «новое» не должно быть наугад
+  const bold = rest.slice(0, 90).filter(r => r.p >= Math.min(floor, a.p - .05) && sameTaste(r.x, a.x) < .72)
+    .map(r => ({ r, s: .75 * r.v + 1.5 * r.sd - 1.1 * known(r) + (n < 40 ? .012 * (r.x.pop || 0) : 0) + (kind(r.x) !== kind(a.x) ? .35 : 0) })).sort((p, q) => q.s - p.s)[0]?.r;
   if (bold) res.push({ ...bold, slot: 'Попробовать новое' });
   const left = rest.filter(r => r !== bold), short = total(a.x) > 330 && left.find(r => total(r.x) <= 330);
   const c = short || left.find(r => sameTaste(r.x, a.x) < .85) || left[0];
@@ -104,16 +105,37 @@ export function why(x, m, byId) {
 const cap = s => s[0].toUpperCase() + s.slice(1);
 
 // ——— Вопросы, которые сильнее всего уточняют вкус ———
-const DUEL = [['K', 'M', 'Цепляет с первой серии', 'Раскачивается долго, зато сюжет — голова кругом'], ['H', 'D', 'Много шуток, даже в бою', 'Всё серьёзно и мрачно'], ['A', 'M', 'Драки каждую серию', 'Игра умов, почти без драк'],
+// примеры к вопросам подобраны вручную: пара на фильмы, сериалы, аниме и мультфильмы, порядок как в DUEL
+const SAMPLES = [
+  [['Джон Уик', 'Довод'], ['Бумажный дом', 'Тьма'], ['Киберпанк: Бегущие по краю', 'Врата Штейна'], ['Человек-паук: Через вселенные', 'Гравити Фолз']],
+  [['Дедпул', 'Джокер'], ['Бруклин 9-9', 'Чернобыль'], ['Этот замечательный мир!', 'Токийский гуль'], ['Шрек', 'Аркейн']],
+  [['Безумный Макс: Дорога ярости', 'Престиж'], ['Ричер', 'Шерлок'], ['Клинок, рассекающий демонов', 'Тетрадь смерти'], ['Кунг-фу панда', 'Зверополис']],
+  [['Джон Уик', 'Выживший'], ['Ричер', 'Игра в кальмара'], ['Ванпанчмен', 'Обещанный Неверленд'], ['Суперсемейка', 'В поисках Немо']],
+  [['Дюна', '1+1'], ['Игра престолов', 'Друзья'], ['Ван-Пис', 'Хоримия'], ['Аватар: Легенда об Аанге', 'Лило и Стич']],
+  [['Ла-Ла Ленд', 'Дюнкерк'], ['Бриджертоны', 'Чернобыль'], ['Твоё имя', 'Ванпанчмен'], ['Рапунцель: Запутанная история', 'Кунг-фу панда']],
+  [['Оно', 'Мальчишник в Вегасе'], ['Призрак дома на холме', 'Офис'], ['Иная', 'Госпожа Кагуя: в любви как на войне'], ['Коралина в Стране Кошмаров', 'Губка Боб Квадратные Штаны']],
+  [['Аватар', 'Побег из Шоушенка'], ['Эйфория', 'Побег'], ['Клинок, рассекающий демонов', 'Код Гиас: Восставший Лелуш'], ['Человек-паук: Через вселенные', 'Рик и Морти']],
+  [['Всё везде и сразу', 'Форсаж'], ['Твин Пикс', 'Побег'], ['Евангелион нового поколения', 'Наруто'], ['Время приключений', 'Как приручить дракона']],
+  [['Джанго освобождённый', 'Форрест Гамп'], ['Пацаны', 'Это мы'], ['Убийца Акамэ!', 'Форма голоса'], ['Неуязвимый', 'Тайна Коко']],
+  [['Безумный Макс: Дорога ярости', 'Интерстеллар'], ['Бумажный дом', 'Корона'], ['Атака титанов', 'Провожающая в последний путь Фрирен'], ['Пингвины из Мадагаскара', 'Душа']],
+  [['Старикам тут не место', 'Назад в будущее'], ['Игра престолов', 'Друзья'], ['Атака титанов', 'Унесённые призраками'], ['Аркейн', 'Мадагаскар']],
+  [['Никто', 'Поймай меня, если сможешь'], ['Сорвиголова', 'Лучше звоните Солу'], ['Моб Психо 100', 'Код Гиас: Восставший Лелуш'], ['Кунг-фу панда', 'Гадкий я']],
+  [['Зелёная миля', 'Матрица'], ['Одни из нас', 'Сорвиголова'], ['Вайолет Эвергарден', 'Наруто'], ['Вверх', 'Кунг-фу панда']]];
+const SK = ['film', 'series', 'anime', 'toon'];
+export function samples(q, cat, use) { // раздел чередуется, но берём только то, что человек смотрит
+  const i = DUEL.findIndex(d => `t:${d[0]}${d[1]}` === q.key), ks = SK.filter(use), k = (ks.length ? ks : SK)[i % (ks.length || 4)]; return i < 0 ? [] : SAMPLES[i][SK.indexOf(k)].map(t => cat.find(x => x.t === t && kind(x) === k && !x.pre)); }
+export const DUEL = [['K', 'M', 'Цепляет с первых минут', 'Раскачивается долго, зато сюжет — голова кругом'], ['H', 'D', 'Много шуток, даже в бою', 'Всё серьёзно и мрачно'], ['A', 'M', 'Много драк и погонь', 'Игра умов, почти без драк'],
   ['O', 'E', 'Герой сразу всех сильнее', 'Герой слабый, за него страшно'], ['W', 'Z', 'Огромный мир и путешествие', 'Маленькая тёплая история'], ['R', 'A', 'Любовная линия на первом плане', 'Никакой любви, только дело'],
-  ['F', 'H', 'Чтобы было страшно выключить свет', 'Чтобы ржать в голос'], ['S', 'M', 'Картинка — хоть на стену вешай', 'Рисовка так себе, но сюжет гениальный'], ['X', 'K', 'Странное, такого ещё не видел', 'Понятное, сразу в деле'],
+  ['F', 'H', 'Чтобы было страшно выключить свет', 'Чтобы ржать в голос'], ['S', 'M', 'Картинка — хоть на стену вешай', 'Снято просто, но сюжет гениальный'], ['X', 'K', 'Странное, такого ещё не видел', 'Понятное, сразу в деле'],
   ['G', 'E', 'Жёстко, без цензуры', 'Без крови, но пробирает до слёз'], ['P', 'W', 'Летит, некогда вздохнуть', 'Не спешит, даёт рассмотреть мир'], ['D', 'Z', 'Герои могут погибнуть в любой момент', 'Знаю, что всё кончится хорошо'],
   ['O', 'M', 'Скрытый силач раскидывает всех', 'Хитрец всех переигрывает'], ['E', 'A', 'Пара сцен, от которых ком в горле', 'Пара боёв, которые пересматриваешь']];
+const nextDuel = (m, seenQ) => { const c = DUEL.map(([a, b, ta, tb]) => ({ a: T[a], b: T[b], ta, tb, key: `t:${a}${b}` })).filter(q => !(q.key in seenQ)).map(q => ({ ...q, v: m.diffVar({ t: q.a }, { t: q.b }) })).sort((a, b) => b.v - a.v)[0]; return c && { kind: 'duel', ...c }; };
+export const duel = (m, prof) => nextDuel(m, prof.pairs || {});
 export function question(m, prof, cat, byId, n, known) {
   const seenQ = prof.pairs || {}, meta = prof.meta || {}, kinds = m.n < 6 ? ['seen', 'duel', 'seen', 'pair'] : ['detail', 'duel', 'pair', 'seen'];
   const make = {
     detail() { const L = m.loo().map(o => ({ ...o, r: prof.ratings[o.id] })).filter(o => !(o.r.plus?.length || o.r.minus?.length) && !meta['d:' + o.id]).sort((a, b) => Math.abs(b.y - b.m) - Math.abs(a.y - a.m))[0]; return L && { kind: 'detail', x: byId.get(L.id), y: L.y, m: L.m }; },
-    duel() { const c = DUEL.map(([a, b, ta, tb]) => ({ a: T[a], b: T[b], ta, tb, key: `t:${a}${b}` })).filter(q => !(q.key in seenQ)).map(q => ({ ...q, v: m.diffVar({ t: q.a }, { t: q.b }) })).sort((a, b) => b.v - a.v)[0]; return c && { kind: 'duel', ...c }; },
+    duel() { return nextDuel(m, seenQ); },
     pair() {
       const used = new Set(Object.values(seenQ).flatMap(p => [p.a, p.b])), told = stories(cat, [prof]), pool = cat.filter(x => !prof.ratings[x.id] && !x.rec && !x.pre && !told.has(x.fam) && !prof.skip[x.id] && !used.has(x.id) && !banned(x, [prof]) && x.dub !== 'no' && x.img).map(x => ({ x, q: m.predict(x) })).sort((a, b) => b.q.p - a.q.p).slice(0, 45);
       let best = null; for (let i = 0; i < pool.length; i++) for (let j = i + 1; j < pool.length; j++) { const a = pool[i], b = pool[j]; if (a.x.k !== b.x.k && a.x.k !== 'series') continue; const v = m.diffVar({ x: a.x }, { x: b.x }) - .8 * (a.q.m - b.q.m) ** 2; if (!best || v > best.v) best = { v, a: a.x, b: b.x }; }

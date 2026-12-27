@@ -92,7 +92,9 @@ function tilts(prof) {
   f.list = Object.entries(S).map(([k, s]) => [k, s.n / (Math.abs(s.n) + 2)]).filter(a => a[1]); return Object.keys(S).length ? f : Object.assign(() => 0, { list: [] });
 }
 const mu = [.45, .45, .55, .6, .7, .55, .5, .3, .35, .45, .4, .25, .4, .65, .3, .73]; // последнее — средняя «герой в центре» по базе
-export const DEF = { lin: .35, own: .35, gen: .6, rbf: .5, sim: .5, grp: .25, noise: 1, len: .3, q: .9 };
+// Проверено на 400 зрителях по MovieLens, 29 живых списках аниме и своих оценках: смелые выводы из отдельных отметок портят прогноз, поэтому
+// одна оценка весит втрое меньше (rn), а общий рейтинг — больше (q). Подгонка весов под человека только вредила, её здесь больше нет
+export const DEF = { lin: .35, own: .35, gen: .24, rbf: .2, sim: .75, grp: .25, noise: 1, rn: 3, len: .3, q: 1.4 };
 const FEW = 3; // сколько отметок у одного тайтла верим полностью; дальше каждая весит меньше // q — вес общего рейтинга
 const LIKE = 7.5; // «зайдёт» = оценка 8 и выше
 
@@ -139,8 +141,11 @@ const Phi = z => { const t = 1 / (1 + .2316419 * Math.abs(z)), d = .3989423 * Ma
 // «Уже смотрел» без балла: на вкус не влияет, но больше не предлагаем — ни сам тайтл, ни его продолжения
 export const watched = (p, id) => !!p.ratings[id] || p.skip?.[id]?.why === 'seen';
 // Чего человек просил не предлагать вообще (экран «Вкус»). В каталоге остаётся: фильтр «Китай» или поиск по названию
-export const BANS = [['no:cn', 'Китайское аниме', x => x.k === 'anime' && x.c === 'CN']];
-export const banned = (x, profs) => BANS.some(b => b[2](x) && profs.some(p => p.meta?.[b[0]]));
+const G = g => x => !!x.g?.includes(g);
+export const BANS = [['no:cn', 'Китайское аниме', x => x.k === 'anime' && x.c === 'CN'], ['no:scary', 'Ужасы', G('Ужасы')], ['no:rom', 'Мелодрамы', G('Мелодрама')], ['no:war', 'Военное', G('Военное')], ['no:hero', 'Супергерои', G('Супергерои')], ['no:school', 'Школьное', G('Школа')], ['no:isekai', 'Исекай', G('Исекай')],
+  ['no:kor', 'Корейское', x => !!x.kor], ['no:old', 'Старше 2000 года', x => x.y < 2000],
+  ...[['film', 'Фильмы'], ['series', 'Сериалы'], ['anime', 'Аниме'], ['toon', 'Мультфильмы']].map(([k, t]) => ['no:' + k, t, x => kind(x) === k, k])]; // последние четыре — «не смотрю такое вообще»: в самом разделе они всё равно видны
+export const banned = (x, profs, asked) => BANS.some(b => profs.some(p => p.meta?.[b[0]]) && b[2](x) && !(b[3] && asked?.has(b[3]))); // asked — раздел выбран явно
 export const stories = (cat, profs) => { const s = new Set(); for (const x of cat) if (x.fam && profs.some(p => watched(p, x.id))) s.add(x.fam); return s; };
 export function observations(prof, byId) {
   const obs = [];
@@ -175,7 +180,7 @@ const ONE = { gen: 0, lin: 0, own: 0, rbf: 0, sim: 0, grp: 0, len: DEF.len };
 function parts(obs) { if (!obs.parts) obs.parts = ['lin', 'rbf', 'sim', 'grp', 'own', 'gen'].map(k => { const h = { ...ONE, [k]: 1 }, M = obs.map(() => new Float64Array(obs.length)); for (let i = 0; i < obs.length; i++) for (let j = 0; j <= i; j++) M[i][j] = M[j][i] = kObs(obs[i], obs[j], h); return M; }); return obs.parts; }
 function solve(obs, base, h) {
   const y = obs.map(o => o.kind === 'rate' ? o.y - base(o.x) : o.y), [A, B, C, G, O, N] = parts(obs);
-  const K = obs.map((a, i) => Float64Array.from(obs, (b, j) => h.lin * A[i][j] + h.own * O[i][j] + h.gen * N[i][j] + h.rbf * B[i][j] + h.sim * C[i][j] + h.grp * G[i][j] + (i === j ? h.noise * a.n : 0)));
+  const K = obs.map((a, i) => Float64Array.from(obs, (b, j) => h.lin * A[i][j] + h.own * O[i][j] + h.gen * N[i][j] + h.rbf * B[i][j] + h.sim * C[i][j] + h.grp * G[i][j] + (i === j ? h.noise * a.n * (a.kind === 'rate' ? h.rn : 1) : 0)));
   const L = chol(K), al = bwd(L, fwd(L, y)); return { y, L, al };
 }
 function loo(obs, base, h) { // проверка «спрятал оценку → угадай»
@@ -186,7 +191,6 @@ function loo(obs, base, h) { // проверка «спрятал оценку �
   }
   return out;
 }
-const ll = r => r.reduce((a, x) => a - .5 * Math.log(x.s2) - (x.y - x.m) ** 2 / (2 * x.s2), 0);
 
 // Поправка на общий рейтинг: у аниме он точнее; у фильмов и сериалов весит меньше, но явно слабое (ниже 7) опускаем сильнее. Нет рейтинга — у редких тайтлов осторожная семёрка.
 // Фильмы: mv — средняя 200 тысяч зрителей MovieLens (0 — средний фильм, 1 — на балл лучше). Нет её — прикидываем по рейтингу
@@ -195,12 +199,7 @@ export function train(prof, byId) {
   const obs = observations(prof, byId), rate = obs.filter(o => o.kind === 'rate'), cal = calib(prof);
   const mean = (7.1 * 10 + rate.reduce((a, o) => a + o.y, 0)) / (10 + rate.length);
   const tilt = tilts(prof), mk = q => x => mean + cal.bias + q * rated(x) + tilt(x);
-  let h = { ...DEF }, best = -1e9;
-  const big = obs.length > 130; // много данных — сетка реже, чтобы не тормозило
-  if (rate.length >= 12) for (const lin of big ? [.4, 1.2] : [.15, .7, 1.4]) for (const sim of big ? [.3, .8] : [.15, .5, 1]) for (const q of big ? [.7, 1.3] : [.4, .9, 1.4]) for (const noise of big ? [1] : [.7, 1.2]) {
-    const c = { ...DEF, lin: lin / 2, own: lin / 2, rbf: DEF.rbf * sim / DEF.sim, sim, noise, q }, pen = 1 * (Math.log(lin / .7) ** 2 + Math.log(sim / DEF.sim) ** 2 + Math.log(noise / DEF.noise) ** 2 + Math.log(q / DEF.q) ** 2);
-    const v = ll(loo(obs, mk(q), c)) - pen; if (v > best) { best = v; h = c; }
-  }
+  const h = { ...DEF };
   const base = mk(h.q);
   const S = obs.length ? solve(obs, base, h) : null;
   // проценты сверяем с жизнью: прячем каждую оценку, смотрим, сбылось ли, и сжимаем излишнюю уверенность
@@ -210,6 +209,8 @@ export function train(prof, byId) {
     const pts = loo(obs, base, h).map(o => [lg(cl(Phi((o.m - LIKE) / Math.sqrt(o.s2 + cal.extra)))), o.y >= LIKE ? 1 : 0]);
     for (let it = 0; it < 200; it++) { let ga = -A / .16, gb = -(B - .75) / .06; for (const [z, t] of pts) { const e = t - 1 / (1 + Math.exp(-A - B * z)); ga += e; gb += e * z; } A += .02 * ga; B = Math.max(.25, B + .01 * gb); }
   }
+  // Новичок отмечает любимое и известное, и по таким отметкам кажется, что зайдёт почти всё. Проверка на 400 выдуманных зрителях MovieLens: обещали 87%, заходило 70%. Поэтому, пока оценок мало, проценты скромнее; порядок не меняется
+  const fire = rate.length ? rate.filter(o => o.y >= 9.5).length / rate.length : 0; A -= Math.min(1, rate.length / 8) * (.75 + .6 * fire * fire) * Math.max(0, Math.min(1, (60 - rate.length) / 40));
   const m = { obs, h, base, mean, cal, n: rate.length, A, B, tilts: tilt.list };
   const memo = new Map(); m.predict = x => { let r = memo.get(x); if (!r) memo.set(x, r = guess(x)); return r; };
   const guess = x => {
@@ -236,7 +237,7 @@ export function train(prof, byId) {
   // честная проверка: прячем оценку вместе с отметками «что зацепило» у того же тайтла, иначе они подсказывают ответ
   let honest; m.loo = () => honest ||= rate.map(o => { const q = { ...prof, ratings: { ...prof.ratings } }; delete q.ratings[o.id]; const ob = observations(q, byId), z = solve(ob, base, h), k = ob.map(v => kObs(v, o, h)); return { id: o.id, y: o.y, m: Math.max(1, Math.min(10, base(o.x) + k.reduce((n, c, i) => n + c * z.al[i], 0))) }; });
   // какие оценённые тайтлы ближе всего к этому и куда они тянут
-  m.because = x => rate.map(o => ({ id: o.id, y: o.y, k: h.rbf * near(x, o.x, h) + h.sim * 1.6 * cosNb(x, o.x) + (x.k === o.x.k ? .06 : 0) + (x.kor && o.x.kor ? .15 : 0) })).sort((a, b) => b.k - a.k);
+  m.because = x => rate.map(o => ({ id: o.id, y: o.y, k: .5 * near(x, o.x, h) + .8 * cosNb(x, o.x) + (x.k === o.x.k ? .06 : 0) + (x.kor && o.x.kor ? .15 : 0) })).sort((a, b) => b.k - a.k);
   return m;
 }
 export const total = x => x.film ? x.min : (x.all || x.ep || 12) * x.min;
