@@ -7,26 +7,30 @@ import { GROUPS, PANEL, WAYS, MOODWAYS, wayName, useful, query, label, count, sl
 import * as card from './card.js';
 import { meet } from './meet.js';
 import { api, pic, WEB } from './net.js';
+import * as cloud from './cloud.js';
+import { club } from './club.js';
 
 const $ = (s, r = document) => r.querySelector(s), app = $('#app'), sheet = $('#sheet');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('z:' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('z:' + k, JSON.stringify(v)); } catch {} } };
 const pl = (n, a, b, c) => { const m = n % 10, h = n % 100; return n + ' ' + (m === 1 && h !== 11 ? a : m > 1 && m < 5 && (h < 12 || h > 14) ? b : c); };
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-let cat = [], byId = new Map(), S = { rev: -1, profiles: {} }, known = [], models = new Map();
+let cat = [], byId = new Map(), S = { rev: -1, profiles: {} }, known = [], models = new Map(), own = [];
 const ui = { me: ls.get('me', null), who: ls.get('who', []), moods: new Set(), types: new Set(), time: 'any', text: '', hidden: new Set(), list: 'all', find: '', q: null, qn: 0, delta: '' };
 
 // ——— данные ———
-async function loadCatalog() { const [c, u] = await Promise.all([api('/api/catalog'), api('/api/custom')]); const ids = new Set(c.map(x => x.id)); cat = [...c, ...u.filter(x => !ids.has(x.id))]; byId = prep(cat); known = KNOWN.map(t => cat.find(x => x.t === t && !x.pre)?.id).filter(Boolean); models.clear(); }
-function setState(s) { S = { ...S, ...s }; models.clear(); const ids = Object.keys(S.profiles); if (!S.profiles[ui.me]) ui.me = ids[0] || null; ui.who = ui.who.filter(i => S.profiles[i]); if (!ui.who.length && ui.me) ui.who = [ui.me]; }
-const P = (id = ui.me) => S.profiles[id];
+async function loadCatalog() { const [c, u] = await Promise.all([api('/api/catalog'), api('/api/custom')]); const ids = new Set(c.map(x => x.id)); own = u.filter(x => !ids.has(x.id)); cat = [...c, ...own]; byId = prep(cat); known = KNOWN.map(t => cat.find(x => x.t === t && !x.pre)?.id).filter(Boolean); models.clear(); }
+function setState(s) { S = { ...S, ...s }; models.clear(); const ids = Object.keys(S.profiles); if (!S.profiles[ui.me]) ui.me = ids[0] || null; crew(); }
+// с кем смотрим: свои профили и друзья. Хотя бы один свой есть всегда
+function crew() { ui.who = ui.who.filter(P); if (!ui.who.some(i => S.profiles[i])) ui.who = ui.me ? [ui.me] : []; }
+const P = (id = ui.me) => S.profiles[id] || cloud.mate(id)?.prof;
 const M = (id = ui.me) => { if (!models.has(id)) models.set(id, train(P(id), byId)); return models.get(id); };
 // любое действие: меняем у себя сразу, сохраняем на сервере, показываем, что сдвинулось
 async function save(ops, pid = ui.me) {
   const before = M(pid).weights.map(w => w.w), was = new Map(M(pid).tilts), p = P(pid);
   for (const o of ops) { p[o.c] ??= {}; if (o.v === null) delete p[o.c][o.k]; else p[o.c][o.k] = o.v; }
   models.delete(pid);
-  api('/api/set', { pid, ops }).then(r => { S.rev = r.rev; }).catch(async () => { toast(WEB ? 'Не сохранилось: браузер не даёт хранить данные' : 'Не сохранилось: сервер на Маке не отвечает'); try { setState(await api('/api/state')); render(); } catch {} });
+  api('/api/set', { pid, ops }).then(r => { S.rev = r.rev; if (pid === cloud.my.pid) cloud.touch(); }).catch(async () => { toast(WEB ? 'Не сохранилось: браузер не даёт хранить данные' : 'Не сохранилось: сервер на Маке не отвечает'); try { setState(await api('/api/state')); render(); } catch {} });
   const d = M(pid).weights.map((w, i) => ({ i, d: w.w - before[i] })).filter(x => Math.abs(x.d) > .045).sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).slice(0, 3);
   const now = new Map(M(pid).tilts), t = [...new Set([...was.keys(), ...now.keys()])].map(k => [k, (now.get(k) || 0) - (was.get(k) || 0)]).filter(a => Math.abs(a[1]) > .01).map(([k, v]) => (k === 'len' ? 'длинное' : k === 'old' ? 'старое' : k.slice(2)) + (v > 0 ? ' ↑' : ' ↓'));
   return [...d.map(x => TRAITS[x.i] + (x.d > 0 ? ' ↑' : ' ↓')), ...t].slice(0, 4).join(', ');
@@ -80,7 +84,7 @@ function drawFilters() {
   $('#moods').innerHTML = MOODS.map(m => chip(m[0], ui.moods.has(m[0]), 'mood')).join('');
   $('#types').innerHTML = [['film', 'Фильм'], ['anime', 'Аниме'], ['series', 'Сериал'], ['toon', 'Мультфильм']].map(t => chip(t[1], ui.types.has(t[0]), 'type', t[0])).join('');
   $('#times').innerHTML = TIMES.slice(1).map(t => chip(t[1], ui.time === t[0], 'time', t[0])).join('');
-  const many = Object.values(S.profiles); $('#whos').innerHTML = many.length > 1 ? many.map(p => chip(p.name, ui.who.includes(p.id), 'who', p.id)).join('') : `<button class="w" data-act="newp">Смотрим вдвоём</button>`;
+  const many = [...Object.values(S.profiles), ...cloud.my.friends.map(f => f.prof)]; $('#whos').innerHTML = many.length > 1 ? many.map(p => chip(p.name, ui.who.includes(p.id), 'who', p.id)).join('') : `<button class="w" data-act="newp">Смотрим вдвоём</button>`;
 }
 async function drawResults(scroll) {
   const c = context(); if (c.like) { const id = c.like.id; if (!kins.has(id)) { await kin8(id); if (context().like?.id !== id) return; } c.near = kins.get(id).map(i => i.slice(1)); }
@@ -97,12 +101,12 @@ function facts(x, ps, chances) {
   return `<p class="bill">${bill.join(' ')}</p>${start(x) ? `<p><b>Начало.</b> ${start(x)[1]}${x.gw ? ': ' + esc(x.gw[0].toLowerCase() + x.gw.slice(1)) : ''}.</p>` : ''}${lead(x) ? `<p><b>Герои.</b> ${lead(x)}.</p>` : ''}${w.risk.length ? `<p><b>Риск.</b> ${esc(w.risk.join(' '))}</p>` : ''}${dc === 'ok' ? '' : `<p><b>Озвучка.</b> ${esc(dt.replace(/^Озвучка почти/, 'Почти').replace(/^Озвучку проверь: не/, 'Не'))}. <a href="https://www.google.com/search?q=${encodeURIComponent(x.t + ' ' + (x.y || '') + ' русская озвучка')}" target="_blank" rel="noopener">Проверить</a></p>`}${x.film && !(x.lo > 1) ? '' : `<p>${x.film ? '' : esc(cap1(meta(x))) + '.'}${x.lo > 1 ? ' Тайтл редкий, знаю его только по описанию, поэтому прогноз грубее.' : ''}</p>`}`;
 }
 async function drawShow() {
-  const q = cur[at], box = $('#show'), got = ui.text ? (ui.named.length ? `<div class="named"><p>${ui.named.length > 1 ? 'Нашёл по названию:' : 'Вот он:'}</p>${ui.named.map(x => { const r = P().ratings[x.id]?.s; return `<button class="nm" data-act="title" data-v="${x.id}" data-c="${x.id}">${poster(x)}<span><b>${esc(x.t)}</b><small>${[x.y, kindName(x), r ? 'твоя оценка ' + r : watched(P(), x.id) ? 'ты смотрел' : ''].filter(Boolean).join(', ')}</small></span></button>`; }).join('')}</div>` : '') + `<p class="got">${ui.named.length && !ui.got ? 'А по твоему вкусу:' : ui.got ? 'Понял так: ' + esc(ui.got) : 'Не разобрал запрос, показываю по твоему вкусу. Попробуй словами: умное, без романтики, как «Наруто».'}</p>` : '';
+  const q = cur[at], box = $('#show'), pals = ui.who.filter(i => i !== ui.me).map(i => P(i).name), got = (pals.length ? `<p class="got duo"><b>Вместе: ты и ${esc(pals.join(', '))}.</b> <button class="txt" data-act="solo">Только для меня</button></p>` : '') + (ui.text ? (ui.named.length ? `<div class="named"><p>${ui.named.length > 1 ? 'Нашёл по названию:' : 'Вот он:'}</p>${ui.named.map(x => { const r = P().ratings[x.id]?.s; return `<button class="nm" data-act="title" data-v="${x.id}" data-c="${x.id}">${poster(x)}<span><b>${esc(x.t)}</b><small>${[x.y, kindName(x), r ? 'твоя оценка ' + r : watched(P(), x.id) ? 'ты смотрел' : ''].filter(Boolean).join(', ')}</small></span></button>`; }).join('')}</div>` : '') + `<p class="got">${ui.named.length && !ui.got ? 'А по твоему вкусу:' : ui.got ? 'Понял так: ' + esc(ui.got) : 'Не разобрал запрос, показываю по твоему вкусу. Попробуй словами: умное, без романтики, как «Наруто».'}</p>` : '');
   if (!q) { box.innerHTML = `${got}<h1 class="lock" id="lock" data-t="Пусто"></h1><p class="pt">Под такой запрос ничего нет${ui.hidden.size ? ', либо всё уже показал' : ''}.</p><div class="acts">${cta('Сбросить условия', 'reset')}</div>`; $('#big').innerHTML = ''; paint(document.body, { f: '#fff', i: '#000', p: '#000' }); return lockup(); }
   const x = q.x, ps = ui.who.map(P), w = why(x, M(ui.who[0]), byId), long = x.t.length > 34 && x.t.includes(': '), main = long ? x.t.slice(0, x.t.indexOf(': ')) : x.t.replace(/(?<=\S) \(\d{4}\)$/, ''), c = await colors(x); if (q !== cur[at] || !$('#show')) return;
   paint(document.body, c);
   box.innerHTML = `${got}<div><p class="slot">${q.slot}</p><h1 class="lock" id="lock" data-t="${esc(main)}" aria-label="${esc(x.t)}"></h1></div>${long ? `<p class="subt">${esc(x.t.slice(main.length + 2))}</p>` : ''}
-    <p class="pt">${esc(x.p || x.d)}</p><p class="odds"><b>${pct(q.p)}%</b> что зайдёт <span>${brief(x)}</span></p>
+    <p class="pt">${esc(x.p || x.d)}</p><p class="odds"><b>${pct(q.p)}%</b> ${ps.length > 1 ? 'что зайдёт ' + (ps.length > 2 ? 'всем' : 'обоим') : 'что зайдёт'} <span>${ps.length > 1 ? ps.map((p, j) => `${p.id === ui.me ? 'ты' : esc(p.name)} ${pct(q.ps[j])}%`).join(', ') : brief(x)}</span></p>
     <div class="acts">${cta('Буду смотреть', 'watch', x.id)}${cta('Уже смотрел', 'seen', x.id, 'alt')}<button class="txt" data-act="title" data-v="${x.id}">Трейлер и каст</button><button class="txt" data-act="fold" data-v="nope" aria-expanded="false">Не подходит</button></div>
     <div class="ws fold" id="nope" hidden>${[['Не сегодня', 'later'], ['Не моё', 'no'], ['Мрачно', 'D'], ['Медленно', 'P'], ['Длинно', 'long'], ['Нет озвучки', 'dub']].map(a => chip(a[0], false, 'skip', x.id + '|' + a[1])).join('')}</div>`;
   $('#big').innerHTML = `<button class="open" data-act="title" data-v="${x.id}" aria-label="${esc(x.t)}: трейлер, сюжет, каст">${poster(x, 'full', true)}</button>`; clearTimeout(soon); soon = setTimeout(() => { if (q === cur[at]) info(x.id).catch(() => {}); }, 900); // карточка откроется сразу
@@ -181,7 +185,7 @@ function openTitle(id) {
   const x = byId.get(id), c = ctx(), ps = ui.who.map(P), r = P().ratings[id], seen = watched(P(), id), kin = x.fam && Object.entries(P().ratings).map(([i, q]) => ({ id: i, s: q.s, t: byId.get(i)?.t, f: byId.get(i)?.fam })).find(q => q.f === x.fam && q.s && q.id !== id), head = first(x), L = parts(x); ed = null; open = id;
   const back = trail.length && byId.get(trail.at(-1));
   sheet.innerHTML = `<div class="sh split" data-c="${x.id}">${poster(x, '', true)}<div class="shb"><div class="hd">${back ? `<button class="txt" data-act="back">Назад к ${qt(back.t)}</button>` : ''}<button class="x" data-act="close">Закрыть</button></div><h2>${esc(x.t)}</h2><p class="pt">${esc(x.p || x.d)}</p>${x.rec ? '<p>Это нарезка сериала, лучше смотреть сам сериал.</p>' : ''}${!seen && kin ? `<p>Это та же история, что ${qt(kin.t)}, у тебя ${kin.s}. Если уже смотрел, отметь.</p>` : x.pre === 'нет' ? '<p>Это продолжение, начала истории в базе нет.</p>' : ''}${!kin && head !== x ? `<p>Это продолжение, начинать с <button class="txt" data-act="title" data-v="${head.id}">${qt(head.t)}</button></p>` : ''}<p class="odds">${r?.s ? `<b>${r.s}</b> твоя оценка` : seen ? '<b>✓</b> смотрел, без оценки' : `<b>${pct(c.p(x))}%</b> что зайдёт`} <span>${brief(x)}, ${x.y || ''}</span></p>
-    <div class="acts">${r?.s ? cta('Изменить оценку', 'rate', id) : seen ? `${cta('Поставить оценку', 'rate', id)}<button class="txt" data-act="unseen" data-v="${id}">Не смотрел</button>` : `${cta('Буду смотреть', 'watch', id)}${cta('Уже смотрел', 'seen', id, 'alt')}<button class="txt" data-act="skip" data-v="${id}|no">Не моё</button>`}</div>
+    <div class="acts">${r?.s ? cta('Изменить оценку', 'rate', id) : seen ? `${cta('Поставить оценку', 'rate', id)}<button class="txt" data-act="unseen" data-v="${id}">Не смотрел</button>` : `${cta('Буду смотреть', 'watch', id)}${cta('Уже смотрел', 'seen', id, 'alt')}<button class="txt" data-act="skip" data-v="${id}|no">Не моё</button>`}${mates.button(id)}</div><div id="adv" class="adv" hidden></div>${mates.extra(id)}
     <div id="mTop" class="mblk">${card.waiting}</div>
     <section class="blk det"><h3>Почему тебе</h3>${facts(x, ps, ps.map((_, i) => M(ui.who[i]).predict(x).p))}</section>
     <div id="mCast" class="mblk"></div>
@@ -294,24 +298,39 @@ const greet = meet({ sheet, P, M, save, cat: () => cat, byId: () => byId, known:
 
 // ——— маршруты и действия ———
 const NAV = [['pick', 'Подбор'], ['cat', 'Каталог'], ['taste', 'Вкус'], ['rated', 'Оценки']];
-const view = () => NAV.some(n => n[0] === location.hash.slice(1)) ? location.hash.slice(1) : 'pick';
+const view = () => { const h = location.hash.slice(1); return h === 'me' || NAV.some(n => n[0] === h) ? h : /^u=\w+$/.test(h) ? 'u' : 'pick'; };
+const mates = club({ app, sheet, P, M, byId: () => byId, cat: () => cat, esc, qt, chip, cta, poster, tile, tint, toast, pct, pl, kind, render: k => render(k), own: id => own.some(x => x.id === id), open: id => { trail = []; openTitle(id); }, hello: () => greet.open(),
+  dress: async x => { const v = location.hash; if (!x) return; const c = await colors(x); if (location.hash === v && ['me', 'u'].includes(view())) paint(document.body, c); }, // страница в цвет любимого
+  duo: (me, id) => { ui.me = me; ui.who = [me, id]; ls.set('me', me); ls.set('who', ui.who); act.reset0(); location.hash = 'pick'; } });
+const door = () => { const m = /^#f=([\w-]+)$/.exec(location.hash); if (m) { cloud.invited(m[1]); history.replaceState(null, '', '#me'); } return !!m; }; // пришли по приглашению
+cloud.connect({ prof: id => S.profiles[id], me: () => S.profiles[ui.me], has: id => byId.has(id), custom: () => Object.fromEntries(own.map(x => [x.id, x])),
+  use: id => { if (ui.me !== id) { ui.me = id; ui.who = [id]; ls.set('me', id); ls.set('who', ui.who); } }, create: async name => { const r = await api('/api/profile', { name }); setState(await api('/api/state')); return r.pid; },
+  apply: async (pid, ops) => { // правки с других устройств
+    const add = ops.filter(o => o.c === 'custom' && o.v), set = ops.filter(o => o.c !== 'custom'); for (const o of add) await api('/api/custom', o.v); if (add.length) { S.customRev = undefined; await loadCatalog(); }
+    for (let i = 0, part = [], size = 0; i <= set.length; i++) { const n = i < set.length ? JSON.stringify(set[i]).length * 2 : 0; if (part.length && (i === set.length || size + n > 5e4)) { await api('/api/set', { pid, ops: part }); part = []; size = 0; } if (i < set.length) { part.push(set[i]); size += n; } }
+    const s = await api('/api/state'); setState(s); if (quiet()) render(true); },
+  changed: () => { for (const k of models.keys()) if (k.startsWith('u:')) models.delete(k); const was = ui.who.join(); crew(); face(); if (ui.who.join() !== was) { ls.set('who', ui.who); if (['pick', 'cat'].includes(view()) && quiet()) render(true); } if (['me', 'u'].includes(view()) && !sheet.open && (cloud.my.state !== 'out' || !app.contains(document.activeElement) || !document.activeElement.matches('input'))) render(true); } });
+const quiet = () => !sheet.open && !document.activeElement?.matches('input');
+const face = () => { const n = mates.badge(), e = $('#me'); e.innerHTML = `<span>${esc(P()?.name || (cloud.ON ? 'Войти' : ''))}</span>${n ? `<i aria-label="Новых советов: ${n}">${n}</i>` : ''}`; e.toggleAttribute('data-on', view() === 'me' || view() === 'u'); };
 function render(keep) {
   const y = scrollY, v = view(); $('#nav').innerHTML = NAV.map(n => `<a href="#${n[0]}" ${n[0] === v ? 'aria-current="page"' : ''}>${n[1]}</a>`).join('');
-  if (!ui.me) { app.innerHTML = `<section class="page hi"><h1>Кто смотрит?</h1><p>Назовись и ответь на несколько вопросов. Это пара минут, зато дальше советы будут под тебя.</p><form class="newp" data-form="newp"><input name="name" maxlength="24" placeholder="Твоё имя" aria-label="Имя" required><button class="go">Начать</button></form></section>`; return; }
-  $('#me').textContent = P().name; document.body.dataset.v = v; if (v !== 'pick') ['f', 'i', 'p'].forEach(k => document.body.style.removeProperty('--' + k));
-  ({ pick: viewPick, cat: viewCat, taste: viewTaste, rated: viewRated })[v](); if (keep) scrollTo(0, y); else scrollTo(0, 0);
+  face(); document.body.dataset.v = v; if (v !== 'pick') ['f', 'i', 'p'].forEach(k => document.body.style.removeProperty('--' + k));
+  if (v === 'me') { mates.view(); return keep ? scrollTo(0, y) : scrollTo(0, 0); }
+  if (!ui.me) { app.innerHTML = `<section class="page hi"><h1>Кто смотрит?</h1><p>Назовись и ответь на несколько вопросов. Это пара минут, зато дальше советы будут под тебя.</p><form class="newp" data-form="newp"><input name="name" maxlength="24" placeholder="Твоё имя" aria-label="Имя" required><button class="go">Начать</button></form>${cloud.ON ? '<p>Уже есть кабинет? <button class="txt" data-act="cab">Войти</button></p>' : ''}</section>`; return; }
+  ({ pick: viewPick, cat: viewCat, taste: viewTaste, rated: viewRated, u: () => mates.friend(location.hash.slice(3)) })[v](); if (keep) scrollTo(0, y); else scrollTo(0, 0);
 }
 const tog = (set, v) => set.has(v) ? set.delete(v) : set.add(v);
 const act = {
   mood: v => { tog(ui.moods, v); ui.hidden.clear(); drawFilters(); drawResults(); }, type: v => { tog(ui.types, v); ui.hidden.clear(); drawFilters(); drawResults(); }, time: v => { ui.time = ui.time === v ? 'any' : v; ui.hidden.clear(); drawFilters(); drawResults(); },
-  who: v => { const i = ui.who.indexOf(v); if (i < 0) ui.who.push(v); else if (ui.who.length > 1) ui.who.splice(i, 1); else return toast('Кто-то же должен смотреть'); if (!ui.who.includes(ui.me)) { ui.me = ui.who[0]; ls.set('me', ui.me); $('#me').textContent = P().name; } ls.set('who', ui.who); ui.hidden.clear(); drawFilters(); drawResults(); },
+  who: v => { const i = ui.who.indexOf(v); if (i < 0) ui.who.push(v); else if (ui.who.length > 1) ui.who.splice(i, 1); else return toast('Кто-то же должен смотреть'); if (!ui.who.some(k => S.profiles[k])) { ui.who.push(v); return toast('Без тебя подбирать не для кого'); } if (!ui.who.includes(ui.me)) { ui.me = ui.who.find(k => S.profiles[k]); ls.set('me', ui.me); face(); } ui.who.sort((a, b) => (b === ui.me) - (a === ui.me)); ls.set('who', ui.who); ui.hidden.clear(); drawFilters(); drawResults(); },
   me: v => { ui.me = v; ui.who = [v]; ls.set('me', v); ls.set('who', ui.who); ui.q = null; ui.delta = ''; if (sheet.open) sheet.close(); render(); },
+  solo: () => { ui.who = [ui.me]; ls.set('who', ui.who); ui.hidden.clear(); drawFilters(); drawResults(); }, reset0: () => { ui.moods.clear(); ui.types.clear(); ui.time = 'any'; ui.text = ''; ui.hidden.clear(); },
   more: () => { cur.forEach(r => ui.hidden.add(r.x.id)); drawResults(true); }, reset: () => { ui.moods.clear(); ui.types.clear(); ui.time = 'any'; ui.text = ''; ui.hidden.clear(); $('#q').value = ''; drawFilters(); drawResults(); },
-  watch: async v => { for (const w of ui.who) { const q = M(w).predict(byId.get(v)); await save([{ c: 'watch', k: v, v: { at: Date.now(), p: +q.p.toFixed(3), m: +q.m.toFixed(2) } }], w); } if (sheet.open) sheet.close(); toast('Приятного! Потом спрошу, как оно.'); render(true); },
+  watch: async v => { for (const w of ui.who.filter(i => S.profiles[i])) { const q = M(w).predict(byId.get(v)); await save([{ c: 'watch', k: v, v: { at: Date.now(), p: +q.p.toFixed(3), m: +q.m.toFixed(2) } }], w); } cloud.mark(v, 'watch'); if (sheet.open) sheet.close(); toast('Приятного! Потом спрошу, как оно.'); render(true); },
   unwatch: async v => { await save([{ c: 'watch', k: v, v: null }]); render(true); },
   tab3: v => { at = +v; drawShow(); }, words: (v, b) => { ui.words = !ui.words; $('.words').classList.toggle('on', ui.words); b.setAttribute('aria-expanded', ui.words); drawFilters(); lockup(); },
   fold: (v, b) => { const e = document.getElementById(v), on = e.hidden; app.querySelectorAll('.fold').forEach(q => { if (q !== e && q.parentElement === e.parentElement) q.hidden = true; }); e.hidden = !on; document.querySelectorAll('[data-act="fold"]').forEach(q => { const t = document.getElementById(q.dataset.v); if (t) q.setAttribute('aria-expanded', !t.hidden); }); lockup(); if (on) e.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' }); },
-  skip: async v => { const [id, w] = v.split('|'), ops = w === 'dub' ? [{ c: 'nodub', k: id, v: 1 }] : [{ c: 'skip', k: id, v: { why: w === 'no' ? 'no' : 'later', r: w, at: Date.now() } }]; const d = await save(ops); if (w === 'long') ui.time = ui.time === 'any' ? 'few' : ui.time; toast(d ? 'Учёл. Сдвинулось: ' + d : w === 'dub' ? 'Больше не покажу' : w === 'long' ? 'Показываю покороче' : 'Убрал'); if (sheet.open) sheet.close(); if (view() === 'pick') { drawFilters(); drawResults(); } else render(true); },
+  skip: async v => { const [id, w] = v.split('|'), ops = w === 'dub' ? [{ c: 'nodub', k: id, v: 1 }] : [{ c: 'skip', k: id, v: { why: w === 'no' ? 'no' : 'later', r: w, at: Date.now() } }]; const d = await save(ops); if (w === 'no') cloud.mark(id, 'no'); if (w === 'long') ui.time = ui.time === 'any' ? 'few' : ui.time; toast(d ? 'Учёл. Сдвинулось: ' + d : w === 'dub' ? 'Больше не покажу' : w === 'long' ? 'Показываю покороче' : 'Убрал'); if (sheet.open) sheet.close(); if (view() === 'pick') { drawFilters(); drawResults(); } else render(true); },
   title: v => { if (sheet.open && open && open !== v) trail.push(open); else if (!sheet.open) trail = []; openTitle(v); }, back: () => openTitle(trail.pop()), again: v => { $('#mTop').innerHTML = card.waiting; fill(byId.get(v)); },
   play: v => { const b = $('.tvb', sheet); b.hidden = false; b.innerHTML = card.player(v); b.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' }); },
   open: (v, b) => { const e = document.getElementById(v); e.hidden = !e.hidden; b.setAttribute('aria-expanded', !e.hidden); }, allcast: (v, b) => { b.previousElementSibling.querySelectorAll('[hidden]').forEach(e => e.hidden = false); b.remove(); }, allparts: (v, b) => act.allcast(v, b),
@@ -346,13 +365,13 @@ const act = {
   addweb: v => openAdd(far.items.filter(x => !byId.has(x.id))[+v]),
   doadd: async () => { const x = { sim: [], seasons: 0, p: '', r: '', ...ed.add, f: traitsFrom(ed.add.g, [...ed.words]) }; try { const r = await api('/api/custom', x); S.customRev = r.customRev; } catch { return toast('Не добавилось: сервер не отвечает'); } await loadCatalog(); openRate(x.id); },
   dump: async () => { const { dump } = await import('./net.js'), a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([dump()], { type: 'application/json' })), download: 'Зайдёт — мой вкус.json' }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast('Копия сохранена в загрузки'); },
-  people: openPeople, newp: openPeople, grid: () => greet.open('seen'), ...greet.act
+  people: openPeople, newp: openPeople, grid: () => greet.open('seen'), ...greet.act, ...mates.act
 };
 // «Закрыть», Esc или щелчок мимо — всё отмеченное в знакомстве сохраняется в любом случае
 sheet.addEventListener('close', async () => { if (sheet.open) return; if (greet.on()) return greet.end(); open = null; trail = []; sheet.querySelectorAll('iframe').forEach(f => f.remove()); if (ed?.seen) { ed = null; toast('Отметил, что смотрел. Больше не предложу.'); return render(true); } });
 document.addEventListener('click', e => { if (e.target === sheet) return sheet.close(); const b = e.target.closest('[data-act]'); if (b && act[b.dataset.act]) { if (b.closest('form')) e.preventDefault(); act[b.dataset.act](b.dataset.v, b); } });
 document.addEventListener('submit', async e => {
-  e.preventDefault(); const f = e.target.dataset.form;
+  e.preventDefault(); const f = e.target.dataset.form; if (await mates.form(f, e)) return;
   if (f === 'cat') { $('#cq').blur(); drawCat(); } else if (f === 'ask') { ui.text = $('#q').value; ui.hidden.clear(); $('#q').blur(); drawResults(true); } else if (f === 'find') act.far('', $('[data-act="far"]') || {});
   else if (f === 'newp') { const name = new FormData(e.target).get('name').trim(); if (!name) return; try { const r = await api('/api/profile', { name }); setState(await api('/api/state')); ui.q = null; act.me(r.pid); greet.open(); } catch { toast('Не создалось: сервер не отвечает'); } }
 });
@@ -363,10 +382,10 @@ let deb; document.addEventListener('input', e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !sheet.open && ui.so != null && $('#spick')) act.sopen(ui.so); });
 document.addEventListener('change', async e => { if (e.target.id === 'rest' && e.target.files[0]) { try { const { restore } = await import('./net.js'); restore(await e.target.files[0].text()); await loadCatalog(); setState(await api('/api/state')); sheet.close(); render(); toast('Вкус загружен'); } catch { toast('Это не копия вкуса'); } return; }  if (e.target.dataset.knob) { const d = await save([{ c: 'traits', k: e.target.dataset.knob, v: +e.target.value }]); drawKnobs(); drawAcc(); if (d) toast('Подбор пересчитан'); } });
-addEventListener('hashchange', () => { if (sheet.open) sheet.close(); render(); });
+addEventListener('hashchange', () => { if (sheet.open) sheet.close(); if (door()) cloud.wake(); render(); if (['me', 'u'].includes(view())) mates.seen(); });
 // телефон и Мак видят правки друг друга
-async function sync() { if (document.hidden || sheet.open || document.activeElement?.matches('input')) return; try { const s = await api('/api/state'); if (s.rev !== S.rev || s.customRev !== S.customRev) { if (s.customRev !== S.customRev) await loadCatalog(); setState(s); render(true); } } catch {} }
+async function sync() { if (document.hidden || sheet.open || document.activeElement?.matches('input')) return; try { const s = await api('/api/state'); if (s.rev !== S.rev || s.customRev !== S.customRev) { if (s.customRev !== S.customRev) await loadCatalog(); setState(s); render(true); cloud.touch(); } } catch {} cloud.pulse(); }
 setInterval(sync, 12000); document.addEventListener('visibilitychange', sync);
 
-try { const [, s] = await Promise.all([loadCatalog(), api('/api/state')]); setState(s); render(); }
+try { const [, s] = await Promise.all([loadCatalog(), api('/api/state')]); setState(s); door() || cloud.recall(); render(); cloud.wake(); }
 catch (e) { app.innerHTML = `<section class="page"><h1>Не открылось</h1><p>${esc(e.message)}. ${WEB ? 'Проверь интернет и обнови страницу.' : 'Запусти «Открыть сайт.command» ещё раз.'}</p></section>`; console.error(e); }
