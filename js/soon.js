@@ -6,7 +6,8 @@ const iso = (d = new Date()) => new Date(d - d.getTimezoneOffset() * 6e4).toISOS
 const far = d => gap(d) > 300 ? ' ' + d.slice(0, 4) : '';
 // когда: точный день, месяц или только год
 export const when = x => { if (!x.d) return 'Даты нет'; const [y, m, n] = x.d.split('-').map(Number), g = gap(x.d); return x.dp === 9 ? String(y) : x.dp === 10 ? NOM[m - 1] + far(x.d) : g === 0 ? 'Сегодня' : g === 1 ? 'Завтра' : g === -1 ? 'Вчера' : `${n} ${GEN[m - 1]}${far(x.d)}`; };
-const TYPES = [['all', 'Всё'], ['film', 'Фильмы'], ['anime', 'Аниме'], ['series', 'Сериалы'], ['toon', 'Мультфильмы']], TOP = 10, FOLD = 8, RUN = 'zaidet-run';
+const TYPES = [['all', 'Всё'], ['film', 'Фильмы'], ['anime', 'Аниме'], ['series', 'Сериалы'], ['toon', 'Мультфильмы']], TOP = 10, RUN = 'zaidet-run';
+const ARROW = '<svg viewBox="0 0 34 20" aria-hidden="true"><path d="M0 10h31M22 1l9 9-9 9" fill="none" stroke="currentColor" stroke-width="3"/></svg>';
 
 // Признаков у невышедшего нет, поэтому берём средние по похожим жанрам своего раздела. На живых оценках для аниме и фильмов порядок почти как с настоящими признаками, а процент по ним обещать рано
 const cos = (a, b) => { let c = 0; for (const g of a) if (b.includes(g)) c++; return c / Math.sqrt(a.length * b.length || 1); };
@@ -19,7 +20,7 @@ function guess(x, cat) {
 }
 
 export function soon({ app, sheet, P, M, byId, cat, esc, qt, cta, chip, poster, scene, frame, gist, tint, tone, toast, save, pl, player, live }) {
-  const $ = s => document.querySelector(s); let data = null, own = new Map(), got = 0, job = null, type = 'all', all = false, wide = false, fail = false, run = new Map(), asked = '', tries = 0;
+  const $ = s => document.querySelector(s); let data = null, own = new Map(), got = 0, job = null, type = 'all', all = false, fail = false, run = new Map(), asked = '', tries = 0;
   const base = x => byId().get(x.of), link = (u, t) => `<a href="${esc(u)}" target="_blank" rel="noopener">${t}</a>`;
   async function load() { // список на сервере обновляется сам; страница перечитывает его раз в час и когда к ней вернулись
     if (job || (data && Date.now() - got < 36e5)) return job; const was = data?.at;
@@ -28,13 +29,15 @@ export function soon({ app, sheet, P, M, byId, cat, esc, qt, cta, chip, poster, 
       const f = b?.f && Array.isArray(b.f) ? [...b.f] : guess(x, cat()); if (f) { x.f = f; x.sure = !!b; x.sc = 0; x.mv = undefined; prep([x]); if (x.film && x.k !== 'anime') x.mv = -.5; } own.set(x.id, x); } }).catch(() => { fail = true; }).finally(() => { job = null; const old = !data || (!WEB && Date.now() - Date.parse(data.at) > 22e6); if (old && tries++ < 8) setTimeout(() => { got = 0; if (live()) load(); }, 3e4); if (live() && (data?.at !== was || !data)) draw(); });
     return job;
   }
+  // всё, что человек отметил: оценки, «Уже смотрел» без оценки и «Буду смотреть»
+  const touched = p => [...new Set([...Object.keys(p.ratings), ...Object.keys(p.skip).filter(i => p.skip[i]?.why === 'seen'), ...Object.keys(p.watch)])];
   // что человек уже смотрит: сама история или любая её часть
   function mine(x, p, fams) {
     const ids = [x.of, ...(x.kin || [])].filter(Boolean), on = ids.filter(i => watched(p, i) || p.watch[i]); if (!on.length && !(base(x)?.fam && fams.has(base(x).fam))) return null;
     const r = on.map(i => p.ratings[i]?.s).filter(Boolean); return { id: on[0] || x.of, s: r[0] || fams.get(base(x)?.fam) || 0 };
   }
   function split() {
-    const p = P(), now = iso(), fams = new Map(), cont = [], fresh = []; for (const i of [...Object.keys(p.ratings), ...Object.keys(p.watch)]) { const b = byId().get(i); if (b?.fam) fams.set(b.fam, Math.max(fams.get(b.fam) || 0, p.ratings[i]?.s || 0)); }
+    const p = P(), now = iso(), fams = new Map(), cont = [], fresh = []; for (const i of touched(p)) { const b = byId().get(i); if (b?.fam) fams.set(b.fam, Math.max(fams.get(b.fam) || 0, p.ratings[i]?.s || 0)); }
     for (const x of own.values()) {
       if (p.skip[x.id] || (x.d && !x.done && gap(x.d) < -14)) continue; const m = mine(x, p, fams);
       if (m) { if (!m.s || m.s >= 6) cont.push({ x, m }); continue; }
@@ -48,17 +51,28 @@ export function soon({ app, sheet, P, M, byId, cat, esc, qt, cta, chip, poster, 
   const part = x => { const q = cutn(x), s = x.n ? `${x.n} сезон` : ''; return x.film ? 'новая часть, ' + kindName(x) : (x.src === 'tv' && x.e === 1 ? s : [s, q?.[2] ? q[2] + '-я часть' : '', x.done ? pl(x.all, 'серия', 'серии', 'серий') : x.e > 1 ? x.e + '-я серия' : ''].filter(Boolean).join(', ')) || 'продолжение'; }, name = x => x.src === 'tv' && base(x) ? base(x).t : cutn(x)?.[1] || x.t;
   // кадр берём у той части, с которой начинается название: «Боруто. Часть 2» — из «Боруто», а не из «Наруто»
   const face = (x, m) => x.film && x.tt ? x : (x.kin || []).map(i => byId().get(i)).filter(b => b && x.t.startsWith(b.t)).sort((a, b) => b.t.length - a.t.length)[0] || byId().get(m?.id) || base(x) || x;
-  // ряды заполняем до края: пять карточек встают 3 + 2, а не 4 + 1
-  const fit = () => document.querySelectorAll('.sns').forEach(e => { const w = e.clientWidth, n = e.children.length, low = e.matches('.low'), hand = w >= 330 && w <= 640; if (!w || !n) return; const most = hand ? 2 : Math.max(1, Math.floor(w / (low ? 215 : 240))), c = Math.ceil(n / Math.ceil(n / most)); e.style.setProperty('--c', c); e.style.setProperty('--h', Math.round(hand ? Math.min(236, w / 2 * (low ? 1 : 1.2)) : Math.max(low ? 162 : 180, Math.min(300, w / c * 9 / 16))) + 'px'); });
   const cap = s => s.replace(/^./, c => c.toUpperCase());
   const short = x => [kindName(x), ...x.g.slice(0, 2)].join(', ').toLowerCase().replace(/^./, c => c.toUpperCase());
   const low = ({ x, m, rest }, from) => { const b = face(x, m); return `<button class="sn" data-act="${from ? 'soonin' : 'soon'}" data-v="${x.id}${from ? '|' + from : ''}" data-still="${b.id}">${scene(b)}<span><b>${esc(name(x))}</b><small>${esc(cap([part(x), !x.d ? '' : x.dp === 9 ? x.d.slice(0, 4) : when(x).toLowerCase()].filter(Boolean).join(', ')))}</small>${more(rest)}</span></button>`; };
   const more = l => l?.length ? `<small>${l.length === 1 ? 'И ещё одна часть' : 'И ещё ' + pl(l.length, 'часть', 'части', 'частей')}</small>` : '';
   const big = ({ x, m, rest }) => { const b = face(x, m); return `<button class="sn" data-act="soon" data-v="${x.id}" data-still="${b.id}">${scene(b)}<span><i>${x.done ? 'Вышло целиком' : x.d && gap(x.d) < 0 ? 'Уже вышло' : when(x)}</i><b>${esc(name(x))}</b><small>${esc(cap(part(x)))}</small>${more(rest)}</span></button>`; };
+  const old = ({ old: x, v, rest }) => `<button class="sn" data-act="title" data-v="${x.id}" data-still="${x.id}">${scene(x)}<span><i>${x.y}</i><b>${esc(x.t)}</b><small>${esc(cap(kindName(x)))}, тебе ${Math.round(v * 100)}%</small>${more(rest)}</span></button>`;
+  // ряд, который листается вправо: стрелками, колесом вбок или пальцем
+  const row = (k, t, l) => l.length ? `<section class="row" data-row="${k}"><h3>${t}<sup>${l.length}</sup><span><button data-act="soonmove" data-v="${k}|-1" aria-label="Листать назад" disabled>${ARROW}</button><button data-act="soonmove" data-v="${k}|1" aria-label="Листать вперёд">${ARROW}</button></span></h3><div class="sns">${l.join('')}</div></section>` : '';
+  const ends = () => app.querySelectorAll('.row').forEach(r => { const e = r.querySelector('.sns'), [a, b] = r.querySelectorAll('h3 button'), max = e.scrollWidth - e.clientWidth; a.parentNode.hidden = max < 4; a.disabled = e.scrollLeft < 4; b.disabled = e.scrollLeft > max - 4; });
   const small = ({ x }) => `<button class="tile" data-act="soon" data-v="${x.id}" data-c="${x.id}">${poster(x)}<span class="tx"><i>${when(x)}</i><span>${esc(x.t)}<small>${esc(short(x))}</small></span></span></button>`;
   function stamp() {
     const at = Object.values(data.ok || {}).sort()[0] || data.at, h = (Date.now() - Date.parse(at)) / 36e5, t = new Date(at), clock = t.toTimeString().slice(0, 5);
     return `<p class="sub">${h > 72 ? `Даты давно не обновлялись, последний раз ${t.getDate()} ${GEN[t.getMonth()]}. ` : `Обновлено ${iso(t) === iso() ? 'сегодня' : gap(iso(t)) === -1 ? 'вчера' : `${t.getDate()} ${GEN[t.getMonth()]}`} в ${clock}. `}Даты: Shikimori, AniList, TVmaze, Википедия. Студии их иногда переносят.</p>`;
+  }
+  // части, которые давно вышли, а отметки у человека нет: по одной на историю — та, с которой продолжать, остальные ждут внутри карточки
+  function missed(cont) {
+    const p = P(), used = new Set(cont.map(q => q.x.id)), fams = new Map(), left = new Map(), soonest = new Set([...own.values()].filter(x => x.of && x.self && x.new && x.d > iso()).map(x => x.of));
+    for (const i of touched(p)) { const b = byId().get(i); if (b?.fam && watched(p, i)) { const f = fams.get(b.fam) || { s: 0, id: i }, r = p.ratings[i]?.s || 0; fams.set(b.fam, r >= f.s ? { s: r, id: i } : f); } }
+    for (const x of cat()) { const f = x.pre && !x.rec && x.fam && fams.get(x.fam); if (f && (!f.s || f.s >= 6) && !watched(p, x.id) && !p.skip[x.id] && !used.has(x.id) && !soonest.has(x.id)) left.set(x.fam, [...(left.get(x.fam) || []), x]); }
+    return [...left].map(([k, l]) => { const f = fams.get(k), go = l.filter(x => watched(p, x.pre)); if (!go.length) return null;
+      const w = x => (x.im || 7) - (byId().get(x.pre).film && !x.film ? 1 : 0), best = Math.max(...go.map(w)), x = go.filter(x => !x.im || w(x) >= best - .5).sort((a, b) => a.y - b.y)[0]; // первая по порядку, но не проходная
+      return { old: x, s: f.s, v: M().predict(x).p, rest: l.filter(y => y !== x) }; }).filter(Boolean).sort((a, b) => b.v + b.s / 10 - a.v - a.s / 10);
   }
   // одна история — одна плитка: ближайшее крупно, остальные части внутри карточки
   const saga = q => byId().get(q.m.id)?.fam || q.m.id || q.x.of;
@@ -74,21 +88,21 @@ export function soon({ app, sheet, P, M, byId, cat, esc, qt, cta, chip, poster, 
   const plans = () => { const { cont, fresh } = split(); return { cont: [...cont, ...going(cont)], fresh }; };
   function draw() {
     if (!data) { app.innerHTML = `<section class="page soon"><h1>${fail ? 'Не загрузилось' : 'Собираю премьеры…'}</h1>${fail ? `<p>Список премьер не ответил.</p><div class="acts">${cta('Попробовать ещё раз', 'soonload')}</div>` : ''}</section>`; return; }
-    const { cont, fresh } = plans(), { ready, dated, later } = sort(cont), k = x => kind(x), L = type === 'all' ? TYPES.slice(1).flatMap(t => fresh.filter(q => k(q.x) === t[0]).slice(0, all ? 400 : t[0] === 'toon' ? 5 : TOP)) : fresh.filter(q => k(q.x) === type).slice(0, all ? 400 : 24);
+    const { cont, fresh } = plans(), { ready, dated, later } = sort(cont), before = missed(cont), at = new Map([...app.querySelectorAll('.row')].map(r => [r.dataset.row, r.querySelector('.sns').scrollLeft])), k = x => kind(x), L = type === 'all' ? TYPES.slice(1).flatMap(t => fresh.filter(q => k(q.x) === t[0]).slice(0, all ? 400 : t[0] === 'toon' ? 5 : TOP)) : fresh.filter(q => k(q.x) === type).slice(0, all ? 400 : 24);
     const total = type === 'all' ? fresh.length : fresh.filter(q => k(q.x) === type).length, by = new Map(); L.sort((a, b) => a.x.d < b.x.d ? -1 : a.x.d > b.x.d ? 1 : b.v - a.v); for (const q of L) { const key = q.x.d < iso() ? '0' : gap(q.x.d) < 15 ? '1' : q.x.d.slice(0, 7); by.set(key, [...(by.get(key) || []), q]); }
     const groups = []; for (const [key, l] of [...by].sort((a, b) => a[0] < b[0] ? -1 : 1)) { const g = groups.at(-1); if (g && key > '2' && g.a > '2' && g.l.length < 5) { g.z = key; g.l.push(...l); } else groups.push({ a: key, z: key, l: [...l] }); } // полупустые месяцы склеиваем
     const month = k => NOM[+k.slice(5) - 1], head = g => g.a === '0' ? 'Только что вышло' : g.a === '1' ? 'Ближайшие две недели' : month(g.a) + (g.a !== g.z ? ' — ' + month(g.z).toLowerCase() : '') + (gap(g.z + '-01') > 300 ? ' ' + g.z.slice(0, 4) : '');
-    app.innerHTML = `<section class="page soon"><h1>Твои продолжения</h1>${ready.length ? `<h3>Уже можно смотреть</h3><div class="sns">${ready.map(big).join('')}</div>` : ''}${dated.length ? `${ready.length ? '<h3>На подходе</h3>' : ''}<div class="sns">${dated.map(big).join('')}</div>` : cont.length ? '' : '<p>У того, что ты отметил, продолжений в планах нет. Чем больше оценок, тем больше я смогу отследить.</p>'}
-      ${later.length ? `<h3>Точной даты пока нет</h3><div class="sns low">${later.slice(0, wide || later.length <= FOLD + 1 ? 99 : FOLD).map(q => low(q)).join('')}</div>${!wide && later.length > FOLD + 1 ? `<div class="acts"><button class="txt" data-act="soonwide">Показать все: ${later.length}</button></div>` : ''}` : ''}
+    app.innerHTML = `<section class="page soon"><h1>Твои продолжения</h1>${row('now', 'Уже можно смотреть', [...ready.map(big), ...before.map(old)])}${row('next', 'На подходе', dated.map(big))}${row('later', 'Точной даты пока нет', later.map(q => low(q)))}
+      ${cont.length + before.length ? '' : '<p>У того, что ты отметил, продолжений в планах нет. Чем больше оценок, тем больше я смогу отследить.</p>'}
       <h1>Новое под твой вкус</h1><div class="ws">${TYPES.filter(t => t[0] === 'all' || fresh.some(q => k(q.x) === t[0])).map(t => chip(t[1], t[0] === type, 'soontype', t[0])).join('')}</div>
       ${groups.map(g => `<h3>${head(g)}</h3><div class="shelf">${g.l.map(small).join('')}</div>`).join('') || '<p>Здесь пока пусто.</p>'}
-      ${total > L.length ? `<div class="acts"><button class="txt" data-act="soonall">Показать все: ${total}</button></div>` : ''}${stamp()}</section>`; fit(); tint(app);
+      ${total > L.length ? `<div class="acts"><button class="txt" data-act="soonall">Показать все: ${total}</button></div>` : ''}${stamp()}</section>`; app.querySelectorAll('.row').forEach(r => { r.querySelector('.sns').scrollLeft = at.get(r.dataset.row) || 0; }); ends(); tint(app);
   }
   // сериалы, которые продолжаются, но даты серий ещё не объявлены: спрашиваем TVmaze раз в сутки
   async function running() {
-    const p = P(), key = p.id + Object.keys(p.ratings).length; if (asked === key) return; asked = key; let mem = {}; try { mem = JSON.parse(localStorage.getItem(RUN)) || {}; } catch {}
-    const L = Object.keys(p.ratings).map(i => byId().get(i)).filter(x => x && !x.film && x.k !== 'anime' && x.on && (p.ratings[x.id].s || 7) >= 6 && (x.id[0] === 's' || x.tt)).slice(0, 40); run = new Map();
-    for (const x of L) { let q = mem[x.id]; if (!q || Date.now() - q.at > 864e5) try { const get = async u => { const r = await fetch(u, { signal: AbortSignal.timeout(12000) }); if (!r.ok) throw r.status; return r.json(); }, s = /^s\d+$/.test(x.id) ? { id: x.id.slice(1) } : await get('https://api.tvmaze.com/lookup/shows?imdb=tt' + x.tt), f = await get(`https://api.tvmaze.com/shows/${s.id}?embed[]=seasons`), n = (f._embedded?.seasons || []).filter(z => !z.premiereDate || z.premiereDate > iso()).map(z => z.number)[0]; q = mem[x.id] = { id: x.id, at: Date.now(), on: ['Running', 'In Development'].includes(f.status) || (f.status === 'To Be Determined' && !!n) ? 1 : 0, n: n || 0, url: f.url || '' }; } catch { continue; } run.set(x.id, q); }
+    const p = P(), key = p.id + touched(p).length; if (asked === key) return; asked = key; let mem = {}; try { mem = JSON.parse(localStorage.getItem(RUN)) || {}; } catch {}
+    const L = touched(p).map(i => byId().get(i)).filter(x => x && !x.film && x.k !== 'anime' && (x.on || x.y >= 2018) && (p.ratings[x.id]?.s || 7) >= 6 && (x.id[0] === 's' || x.tt)).sort((a, b) => !!b.on - !!a.on || (p.ratings[b.id]?.s || 7) - (p.ratings[a.id]?.s || 7)).slice(0, 90); run = new Map();
+    for (const x of L) { let q = mem[x.id]; if (!q || Date.now() - q.at > 864e5) try { const get = async u => { const r = await fetch(u, { signal: AbortSignal.timeout(12000) }); if (!r.ok) throw r.status; return r.json(); }, s = /^s\d+$/.test(x.id) ? { id: x.id.slice(1) } : await get('https://api.tvmaze.com/lookup/shows?imdb=tt' + x.tt), f = await get(`https://api.tvmaze.com/shows/${s.id}?embed[]=seasons`), n = (f._embedded?.seasons || []).filter(z => !z.premiereDate || z.premiereDate > iso()).map(z => z.number)[0]; if (L.length > 9) await new Promise(r => setTimeout(r, 650)); q = mem[x.id] = { id: x.id, at: Date.now(), on: ['Running', 'In Development'].includes(f.status) || (f.status === 'To Be Determined' && !!n) ? 1 : 0, n: n || 0, url: f.url || '' }; } catch { continue; } run.set(x.id, q); }
     try { localStorage.setItem(RUN, JSON.stringify(mem)); } catch {} if (live() && [...run.values()].some(q => q.on)) { const y = scrollY; draw(); scrollTo(0, y); }
   }
   function open(id, from) {
@@ -100,10 +114,10 @@ export function soon({ app, sheet, P, M, byId, cat, esc, qt, cta, chip, poster, 
       ${x.done ? `<p>${x.dub ? 'Русская озвучка есть.' : 'Русской озвучки пока не видно.'}</p>` : ''}${x.by?.length || x.cast?.length ? `<p class="bill">${x.by?.length ? `<i>режиссёр</i> ${esc(x.by.join(', '))} ` : ''}${x.cast?.length ? `<i>в ролях</i> ${esc(x.cast.join(', '))}` : ''}</p>` : ''}
       ${x.tr ? `<div class="tvb"><button class="tv" data-act="play" data-v="${esc(x.tr)}"><img src="https://i.ytimg.com/vi/${esc(x.tr)}/hqdefault.jpg" alt="" onerror="this.remove()"><span>Трейлер</span></button></div>` : ''}
       <div class="acts">${link('https://www.youtube.com/results?search_query=' + encodeURIComponent([name(x), x.src === 'tv' && x.n > 1 ? x.n + ' сезон' : '', x.film ? x.y || '' : '', 'трейлер'].filter(Boolean).join(' ')), x.tr ? 'Трейлер на русском' : 'Найти трейлер')}${b ? `<button class="txt" data-act="title" data-v="${b.id}">Открыть ${qt(b.t)}</button>` : ''}${x.url ? link(x.url, x.src === 'anime' ? 'Shikimori' : 'TVmaze') : ''}<button class="txt" data-act="soonno" data-v="${x.id}">${x.done ? 'Уже посмотрел' : 'Не показывать'}</button></div>${kin.length ? `<h3>Ещё из этой истории</h3><div class="sns low">${kin.map(q => low(q, id)).join('')}</div>` : ''}</div></div>`;
-    $('#hero').prepend(frame(f)); tone(f).then(c => $('#hero')?.style.setProperty('--k', c.k)); tint(sheet); if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; fit();
+    $('#hero').prepend(frame(f)); tone(f).then(c => $('#hero')?.style.setProperty('--k', c.k)); tint(sheet); if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0;
   }
-  addEventListener('resize', fit); document.addEventListener('visibilitychange', () => { if (!document.hidden && live()) load(); });
+  addEventListener('resize', ends); app.addEventListener('scroll', e => { if (e.target.matches?.('.row .sns')) ends(); }, { capture: true, passive: true }); document.addEventListener('visibilitychange', () => { if (!document.hidden && live()) load(); });
   return { find: id => own.get(id), view() { draw(); load(); if (data) running(); else job?.then(() => running()); }, act: {
-    soon: v => open(v), soonin: v => open(...v.split('|')), soonwide: () => { wide = true; const y = scrollY; draw(); scrollTo(0, y); }, soontype: v => { type = v; all = false; const y = scrollY; draw(); scrollTo(0, y); }, soonall: () => { all = true; const y = scrollY; draw(); scrollTo(0, y); }, soonload: () => { fail = false; draw(); load(); },
+    soon: v => open(v), soonin: v => open(...v.split('|')), soonmove: v => { const [k, d] = v.split('|'), e = app.querySelector(`[data-row="${k}"] .sns`), w = e.firstElementChild.offsetWidth + 6; e.scrollBy({ left: d * Math.max(1, Math.floor(e.clientWidth / w)) * w, behavior: 'smooth' }); }, soontype: v => { type = v; all = false; const y = scrollY; draw(); scrollTo(0, y); }, soonall: () => { all = true; const y = scrollY; draw(); scrollTo(0, y); }, soonload: () => { fail = false; draw(); load(); },
     soonno: async id => { await save([{ c: 'skip', k: id, v: { why: 'no', r: 'soon', at: Date.now() } }]); sheet.close(); toast('Убрал из «Скоро»'); const y = scrollY; draw(); scrollTo(0, y); } } };
 }

@@ -56,6 +56,28 @@ def wiki(host, **q):  # maxlag: когда у Википедии перегру�
     return r
 
 
+def alive(u):  # картинка на месте? 404 — нет, а если сервер просто молчит, верим, что есть
+    try:
+        with urllib.request.urlopen(urllib.request.Request(u, headers={**UA, 'Accept': '*/*', 'Range': 'bytes=0-200'}), timeout=12) as r: return r.status in (200, 206)
+    except urllib.error.HTTPError as e: return e.code not in (400, 403, 404, 410)
+    except Exception: return True
+
+
+def posters(L):  # у невышедшего постер появляется не везде сразу: Cinemeta, картинки TVmaze, последним — кадр оттуда же; ничего нет — страница пишет название крупно
+    def one(x):
+        hub = lambda k, n: 'https://live.metahub.space/%s/%s/tt%s/img' % (k, n, x['tt'])
+        if x.get('img') and 'metahub' not in x['img']: return
+        x['img'] = x['big'] = ''
+        if x.get('tt') and alive(hub('poster', 'small')): x['img'], x['big'] = hub('poster', 'small'), hub('poster', 'medium'); return
+        if x['src'] == 'tv':
+            try: P = sorted((i for i in get('https://api.tvmaze.com/shows/%s/images' % x['id'][1:], wait=15) if i.get('type') in ('poster', 'background')), key=lambda i: (i['type'] != 'poster', not i.get('main')))
+            except Exception: P = []
+            if P: r = P[0]['resolutions']; x['img'] = https((r.get('medium') or r['original'])['url']); x['big'] = https(r['original']['url']); return
+        if x.get('tt') and alive(hub('background', 'medium')): x['img'] = x['big'] = hub('background', 'medium')
+    with ThreadPoolExecutor(6) as ex: list(ex.map(one, L))
+    return L
+
+
 def category(host, name):  # статьи категории → номера Wikidata
     out, more = [], {}
     while True:
@@ -117,7 +139,7 @@ class Soon:
         fresh.sort(key=lambda x: -x.get('hype', 0)); fresh = [x for x in fresh if x.get('hype', 0) >= 55][:140]
         try: self.rus(fresh, [x for x in fresh if x.get('tt')])
         except Exception as e: print('русские названия сериалов:', type(e).__name__, file=sys.stderr)
-        return out + fresh
+        posters([x for x in out + fresh if not x.get('img')]); return out + fresh
 
     def rus(self, all_, L):  # русские названия и описания: Wikidata и русская Википедия
         if not L: return
@@ -149,7 +171,7 @@ class Soon:
         try:
             nums = [a['id'] for a in got]
             for part in [nums[n:n + 50] for n in range(0, len(nums), 50)]:
-                for m in get('https://graphql.anilist.co', {'query': '{Page(page:1,perPage:50){media(type:ANIME,idMal_in:[%s]){idMal popularity countryOfOrigin nextAiringEpisode{airingAt episode}}}}' % ','.join(part)})['data']['Page']['media']: exact[str(m['idMal'])] = m
+                for m in get('https://graphql.anilist.co', {'query': '{Page(page:1,perPage:50){media(type:ANIME,idMal_in:[%s]){idMal popularity countryOfOrigin coverImage{large extraLarge} nextAiringEpisode{airingAt episode}}}}' % ','.join(part)})['data']['Page']['media']: exact[str(m['idMal'])] = m
         except Exception as e: print('AniList:', type(e).__name__, file=sys.stderr)
         fr = sorted({a['franchise'] for a in got if a.get('franchise')}); fam = {}
         for part in [fr[i:i + 12] for i in range(0, len(fr), 12)]:
@@ -179,7 +201,7 @@ class Soon:
             yt = [re.search(r'(?:youtu\.be/|v=|embed/)([\w-]{11})', v['url'] or '') for v in a['videos'] if v['kind'] == 'pv']; yt = [q[1] for q in yt if q]
             sn = re.search(r'(\d+)(?:nd|rd|th|st) Season|Season (\d+)', a['name']) or re.search(r'(?<!Часть)(?<!Фильм)\s(\d{1,2})(?:\. Часть \d+)?$', a['russian'] or ''); g = genres([q['russian'] for q in a['genres']])
             out.append(self.item('a' + i, 'anime', a['russian'] or a['name'], d, dp, o=a['name'], film=a['kind'] == 'movie', of=of, kin=[x['id'] for x in kin[:12]], done=over, new=ep == 1 and not over, e=ep if a['kind'] != 'movie' and not over else 0, n=int(next(q for q in sn.groups() if q)) if sn and a['kind'] != 'movie' else 0, y=int(d[:4]) if d else 0, src='anime', g=g, c=land(m.get('countryOfOrigin') or (me or {}).get('c') or 'JP'),
-                                 min=a['duration'] or (100 if a['kind'] == 'movie' else 24), all=a['episodes'], p=cut(tidy(plain(a['description'])), 420), url='https://shikimori.io/animes/' + i, img=https((a['poster'] or {}).get('mainUrl')), big=https((a['poster'] or {}).get('originalUrl')), hype=round(hype), tr=yt[0] if yt else '', tt=(me or {}).get('tt'), dub=bool(a['fandubbers'])))
+                                 min=a['duration'] or (100 if a['kind'] == 'movie' else 24), all=a['episodes'], p=cut(tidy(plain(a['description'])), 420), url='https://shikimori.io/animes/' + i, img=https((a['poster'] or {}).get('mainUrl')) or https((m.get('coverImage') or {}).get('large')), big=https((a['poster'] or {}).get('originalUrl')) or https((m.get('coverImage') or {}).get('extraLarge')), hype=round(hype), tr=yt[0] if yt else '', tt=(me or {}).get('tt'), dub=bool(a['fandubbers'])))
         return out
 
     # ——— фильмы и полнометражные мультфильмы
@@ -226,7 +248,7 @@ class Soon:
         L = [x for x in L if x['d'] != 'x' and not x['doc']]
         try: self.story([x for x in L if x.get('rw')])
         except Exception as e: print('описания фильмов:', type(e).__name__, file=sys.stderr)
-        return L
+        return posters(L)
 
 
 def build(cat, old, now=None, only=()):
