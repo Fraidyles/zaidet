@@ -29,4 +29,23 @@ export function colors(x) {
   });
   job.then(v => mem.set(x.id, v)); mem.set(x.id, job); return job;
 }
+// Кадр из фильма: адрес по номеру IMDb. Постер на такой экран мал и с надписями
+export const still = (x, size) => x.tt && x.still !== false ? `https://live.metahub.space/background/${size}/tt${x.tt}/img` : '';
+// Тон экрана с кадром: тёмный, того же оттенка, что сам кадр. k — насколько светло под текстом, по нему сгущаем тень
+const tones = new Map(), dark = (h, s, up = 1) => { const S = s < .12 ? s : Math.min(.62, s * .9), goal = (.005 + .011 * S / .62) * up; let l = .02; while (l < .3 && lum(rgb([h, S, l])) < goal) l += .005; return css(rgb([h, S, l])); };
+// то же самое с постера: плитки, карточки советов, запасной вариант без кадра
+export const deep = async (x, up = 2) => { const c = await colors(x), [h, s] = hsl(c.f.match(/[\d.]+/g).map(Number)); return { f: dark(h, s, up), i: '#fff', p: '#fff', k: .5 }; };
+export function tone(x) {
+  if (tones.has(x.id)) return tones.get(x.id);
+  const poor = () => deep(x, 1);
+  const u = still(x, 'small'), job = !u ? poor() : new Promise(done => {
+    const im = new Image(), late = setTimeout(() => done(poor()), 6000); im.crossOrigin = 'anonymous'; im.onerror = () => { clearTimeout(late); done(poor()); }; // не дали прочитать цвет — берём тон постера
+    im.onload = () => { clearTimeout(late); try { const w = 48, h = 27, g = Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0, w, h); const d = g.getImageData(0, 0, w, h).data, m = new Map(); let sum = 0, n = 0, all = 0;
+      for (let k = 0; k < d.length; k += 4) { const c = [d[k], d[k + 1], d[k + 2]], px = k / 4 % w, py = Math.floor(k / 4 / w), L = lum(c); all += L; if (px < w * .62 && py > h * .4) { sum += L; n++; } const key = (c[0] >> 5) * 64 + (c[1] >> 5) * 8 + (c[2] >> 5), q = m.get(key) || { c: [0, 0, 0], n: 0 }; q.n++; c.forEach((v, j) => q.c[j] += v); m.set(key, q); }
+      const L = [...m.values()].map(q => { const [h, s, l] = hsl(q.c.map(v => v / q.n)); return { h, s, w: q.n ** .6 * (.05 + s) * (l < .06 || l > .93 ? .1 : 1) }; }).sort((a, b) => b.w - a.w), T = L[0], k = Math.min(1, Math.max(sum / n, all / (w * h) * .8) * 1.5);
+      done({ f: all / (w * h) < .02 && T.s < .3 ? 'rgb(0 0 0)' : dark(T.h, T.s), i: '#fff', p: '#fff', k: +k.toFixed(2) }); } catch { done(poor()); } };
+    im.src = u;
+  });
+  tones.set(x.id, job); return job;
+}
 export const paint = (el, c) => { for (const k of ['f', 'i', 'p']) el.style.setProperty('--' + k, c[k]); };

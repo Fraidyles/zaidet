@@ -2,7 +2,7 @@ import { prep, train, TRAITS, T, PLUS, MINUS, reasons, topicOf, stories, total, 
 import { MOODS, TIMES, DESCRIBE, parse, rank, three, why, question, traitsFrom, sameTaste, samples, answer } from './pick.js';
 import { KNOWN } from './known.js';
 import { byName, words } from './name.js';
-import { colors, paint } from './color.js';
+import { deep, paint, tone, still } from './color.js';
 import { GROUPS, PANEL, WAYS, MOODWAYS, wayName, useful, query, label, count, slow, start, lead } from './catalog.js';
 import * as card from './card.js';
 import { meet } from './meet.js';
@@ -43,7 +43,15 @@ const dur = m => m < 60 ? m + ' мин' : (h => h < 10 ? h.toFixed(1).replace('.
 const meta = x => [kindName(x), x.y, x.film ? dur(x.min) : x.ep ? pl(x.ep, 'серия', 'серии', 'серий') + (x.all > x.ep ? ` в 1-м сезоне, всего ${x.all}` : '') + ', ' + dur(firstLen(x)) : x.all ? pl(x.all, 'серия', 'серии', 'серий') + ' всего' : ''].filter(Boolean).join(' · ') + (x.on ? ' · ещё выходит' : '');
 const poster = (x, c = '', big) => `<span class="po ${c}" data-c="${x.id}" ${big && x.img && byId.has(x.id) ? `style="background-image:url(${pic(x, 's')})"` : ''}><em>${esc(x.t)}</em>${x.img ? `<img src="${byId.has(x.id) ? esc(pic(x, big ? 'b' : 's')) : esc(x.img)}" alt="" ${big ? '' : 'loading="lazy"'} onerror="this.parentNode.classList.add('bad');this.remove()">` : ''}</span>`;
 // каждому элементу с data-c — цвета его постера
-const tint = (root = document) => root.querySelectorAll('[data-c]').forEach(async e => { const x = byId.get(e.dataset.c); if (x) paint(e, await colors(x)); });
+const tint = (root = document) => { root.querySelectorAll('[data-c]').forEach(async e => { const x = byId.get(e.dataset.c); if (x) paint(e, await deep(x)); }); root.querySelectorAll('[data-still]').forEach(async e => { const x = byId.get(e.dataset.still); if (x) paint(e, await tone(x)); }); };
+// картинка в половину экрана и меньше: кадр, а если его нет — постер
+const scene = (x, size = 'medium') => { const p = x?.img ? esc(pic(x, 'b')) : ''; return still(x || {}, size) || p ? `<img src="${still(x, size) || p}" alt="" onerror="this.onerror=null;this.src='${p}'">` : ''; };
+// Кадр: сразу маленький, поверх проступает большой. Кадра нет — вместо него постер у правого края
+function frame(x) {
+  const e = document.createElement('span'), im = new Image(), lo = still(x, 'small'); e.className = 'fr'; im.alt = ''; im.onload = () => im.classList.add('ok');
+  const post = () => { e.classList.add('post'); if (x.img) e.style.setProperty('--ph', `url("${pic(x, 's')}")`); im.onerror = null; if (x.img) im.src = pic(x, 'b'); }; im.onerror = () => { x.still = false; post(); };
+  if (lo) { e.style.backgroundImage = `url(${lo})`; im.src = still(x, 'medium'); } else post(); e.append(im); return e;
+}
 const TOPDUB = ['Левитация', 'AniLibria', 'Studio Band', 'Дубляжная', 'Dream Cast', 'AniDUB', 'SHIZA Project', 'AnimeVost', 'AniStar'];
 function dub(x) {
   if (x.dub === 'native') return ['ok', 'Снято на русском'];
@@ -69,16 +77,15 @@ function context() {
 }
 let cur = [], at = 0, all = 0, soon;
 function viewPick() {
-  const p = P(), pend = Object.entries(p.watch).filter(([id]) => byId.has(id)).sort((a, b) => a[1].at - b[1].at)[0];
-  app.innerHTML = `${pend ? pending(byId.get(pend[0]), pend[1]) : ''}<section class="stage" id="res"><div class="side">
-    <div class="req"><form class="ask" data-form="ask"><input id="q" name="q" value="${esc(ui.text)}" autocomplete="off" enterkeyhint="search" placeholder="${innerWidth < 861 ? 'Чего хочется?' : 'Лёгкое, с сильным героем, серий на 12'}" aria-label="Чего хочется"><button type="button" data-act="words" id="fb" aria-expanded="${!!ui.words}"></button></form>
+  app.innerHTML = `<section class="stage" id="res"><div class="big" id="big"></div>
+    <div class="req"><form class="ask" data-form="ask"><input id="q" name="q" value="${esc(ui.text)}" autocomplete="off" enterkeyhint="search" placeholder="Чего хочется?" aria-label="Чего хочется"><button type="button" data-act="words" id="fb" aria-expanded="${!!ui.words}"></button></form>
     <div class="words ${ui.words ? 'on' : ''}"><div class="ws" id="moods"></div><div class="ws" id="types"></div><div class="ws" id="times"></div><div class="ws" id="whos"></div></div></div>
-    <div class="show" id="show" aria-live="polite"></div></div><div class="big" id="big"></div><div class="tabs3" id="tabs3"></div></section>`;
-  fit(); drawFilters(); drawResults();
+    <div class="show" id="show" aria-live="polite"></div><div class="tabs3" id="tabs3"></div></section>`;
+  new ResizeObserver(shade).observe($('#show')); drawFilters(); drawResults();
 }
-const fit = () => { const t = $('.top'); app.style.setProperty('--pend', ($('.pend')?.offsetHeight || 0) + 'px'); app.style.setProperty('--top', (getComputedStyle(t).position === 'static' ? t.offsetHeight : 0) + 'px'); const q = $('#q'); if (q) q.placeholder = innerWidth < 861 ? 'Чего хочется?' : 'Лёгкое, с сильным героем, серий на 12'; }; addEventListener('resize', fit); // вопрос сверху не выталкивает кнопки за экран
 const qt = t => '«' + esc(t).replace(/«([^»]*)»/g, '„$1“') + '»';
-const pending = (x, w) => { const d = Math.round((Date.now() - w.at) / 864e5); return `<section class="pend" data-c="${x.id}"><p><b>Ну как ${qt(x.t)}?</b> <small>Ты включал ${d < 1 ? 'сегодня' : d < 2 ? 'вчера' : pl(d, 'день', 'дня', 'дней') + ' назад'}, прогноз был ${pct(w.p)}%.</small></p>${cta('Оценить', 'rate', x.id)}<button class="txt" data-act="unwatch" data-v="${x.id}">Не включал</button></section>`; };
+// что включил и ещё не оценил: цифра у «Оценок», сам вопрос там же наверху
+const waiting = () => Object.entries(P()?.watch || {}).filter(([id]) => byId.has(id)).sort((a, b) => a[1].at - b[1].at).map(a => byId.get(a[0]));
 function drawFilters() {
   const n = ui.moods.size + ui.types.size + (ui.time !== 'any') + (ui.who.length > 1); $('#fb').textContent = ui.words ? 'Готово' : n ? 'Фильтры: ' + n : 'Фильтры';
   $('#moods').innerHTML = MOODS.map(m => chip(m[0], ui.moods.has(m[0]), 'mood')).join('');
@@ -89,10 +96,17 @@ function drawFilters() {
 async function drawResults(scroll) {
   const c = context(); if (c.like) { const id = c.like.id; if (!kins.has(id)) { await kin8(id); if (context().like?.id !== id) return; } c.near = kins.get(id).map(i => i.slice(1)); }
   const ps = ui.who.map(P), ms = ui.who.map(i => M(i)), list = rank(cat, ms, ps, c, ui.hidden); cur = three(list, ms); at = 0; all = list.length; ui.got = c.got.join(', '); ui.named = ui.text.trim().length > 1 && !c.like ? byName(cat, ui.text, { soft: !ui.got, top: 3 }) : []; if (ui.got && ui.named.length) ui.named = ui.named.filter(x => [x.t, x.o].some(t => words(t).join(' ') === words(ui.text).join(' ')));
-  const mine = cur; await Promise.race([Promise.all(cur.map(q => colors(q.x))), new Promise(r => setTimeout(r, 900))]); if (mine !== cur || !$('#show')) return;
-  $('#tabs3').innerHTML = cur.map((q, i) => `<button data-act="tab3" data-v="${i}" data-c="${q.x.id}" aria-label="${esc(q.x.t)}, ${pct(q.p)}%"><b>${pct(q.p)}%</b><span>${esc(q.x.t.length > 24 ? q.x.t.split(/[:,.] /)[0] : q.x.t)}</span></button>`).join('') + (cur.length ? `<button class="nx" data-act="more"><span>Другие</span></button>` : ''); tint($('#tabs3'));
-  drawShow(); if (scroll && innerWidth < 861) $('#big').scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
+  const mine = cur; await Promise.race([Promise.all(cur.map(q => tone(q.x))), new Promise(r => setTimeout(r, 900))]); if (mine !== cur || !$('#show')) return;
+  drawShow(); if (scroll) scrollTo({ top: 0, behavior: calm ? 'auto' : 'smooth' });
 }
+const noYear = t => t.replace(/(?<=\S) \(\d{4}\)$/, ''); // год рядом, в названии он лишний
+// рядом — остальные советы кадрами, последней кнопкой новые три
+function drawNext() {
+  $('#tabs3').innerHTML = cur.map((q, i) => i === at ? '' : `<button data-act="tab3" data-v="${i}" aria-label="${esc(q.x.t)}, ${pct(q.p)}%"><img src="${esc(still(q.x, 'small') || (q.x.img ? pic(q.x, 's') : ''))}" alt="" onerror="this.onerror=null;this.src='${esc(q.x.img ? pic(q.x, 's') : '')}'"><span class="cp"><span>${esc(noYear(q.x.t.length > 28 ? q.x.t.split(/[:,.] /)[0] : q.x.t))}</span><b>${pct(q.p)}%</b></span></button>`).join('') + (cur.length ? '<button class="nx" data-act="more">Другие</button>' : '');
+}
+const imdb = x => x.im ? [x.im, 'IMDb'] : x.id[0] === 'a' && x.sc ? [x.sc, 'Shikimori'] : null, num = v => v.toFixed(1).replace('.', ',');
+const gist = x => { const size = x.film ? dur(x.min) : x.k !== 'anime' && x.seasons > 1 ? pl(x.seasons, 'сезон', 'сезона', 'сезонов') : x.ep || x.all ? pl(x.ep || x.all, 'серия', 'серии', 'серий') : '', g = (x.g || []).slice(0, 3).join(', ').toLowerCase(); return `<p class="gist">${g ? `<b>${esc(cap1(g))}</b>` : ''}<span>${cap1([kindName(x), x.y, size, x.dub === 'maybe' ? 'озвучку проверь' : ''].filter(Boolean).join(', '))}</span></p>`; };
+const two = (n, label, x, small = '') => { const r = imdb(x); return `<div class="two"><p><b>${n}</b> <span>${label}${small ? `<small>${small}</small>` : ''}</span></p>${r ? `<p><b>${num(r[0])}</b> <span>${r[1]}</span></p>` : ''}</div>`; };
 const brief = x => { const size = x.film ? dur(x.min) : x.ep || x.all ? pl(x.ep || x.all, 'серия', 'серии', 'серий') : ''; return `${kindName(x)}${size ? ', ' + size : ''}${slow(x) ? ', ' + start(x)[0] : ''}${x.dub === 'maybe' ? ', озвучку проверь' : ''}`; };
 function facts(x, ps, chances) {
   const w = why(x, M(ui.who[0]), byId), [dc, dt] = dub(x), bill = [], b = (l, v) => bill.push(`<i>${l}</i> ${v}`);
@@ -100,37 +114,42 @@ function facts(x, ps, chances) {
   if (w.good.length) b('близко к', w.good.map(g => esc(g.t)).join(' <i>и</i> ')); if (w.up.length) b('за тебя', w.up.join(', ')); if (dc === 'ok') { const d = dt.replace(/^Озвучка есть: /, ''); b(d === dt ? 'язык' : 'озвучили', esc(d === dt ? dt.replace('Русская озвучка подтверждена', 'есть русская озвучка') : d)); }
   return `<p class="bill">${bill.join(' ')}</p>${start(x) ? `<p><b>Начало.</b> ${start(x)[1]}${x.gw ? ': ' + esc(x.gw[0].toLowerCase() + x.gw.slice(1)) : ''}.</p>` : ''}${lead(x) ? `<p><b>Герои.</b> ${lead(x)}.</p>` : ''}${w.risk.length ? `<p><b>Риск.</b> ${esc(w.risk.join(' '))}</p>` : ''}${dc === 'ok' ? '' : `<p><b>Озвучка.</b> ${esc(dt.replace(/^Озвучка почти/, 'Почти').replace(/^Озвучку проверь: не/, 'Не'))}. <a href="https://www.google.com/search?q=${encodeURIComponent(x.t + ' ' + (x.y || '') + ' русская озвучка')}" target="_blank" rel="noopener">Проверить</a></p>`}${x.film && !(x.lo > 1) ? '' : `<p>${x.film ? '' : esc(cap1(meta(x))) + '.'}${x.lo > 1 ? ' Тайтл редкий, знаю его только по описанию, поэтому прогноз грубее.' : ''}</p>`}`;
 }
+const picking = () => { const e = $('#res'); e?.classList.toggle('fil', !!ui.words && cur.length > 0); e?.classList.toggle('dim', !!ui.words || (ui.text && ui.named?.length > 0) || !cur.length); }; // пока выбирают фильтры, описание не мешает: внизу видно, что нашлось
 async function drawShow() {
-  const q = cur[at], box = $('#show'), pals = ui.who.filter(i => i !== ui.me).map(i => P(i).name), got = (pals.length ? `<p class="got duo"><b>Вместе: ты и ${esc(pals.join(', '))}.</b> <button class="txt" data-act="solo">Только для меня</button></p>` : '') + (ui.text ? (ui.named.length ? `<div class="named"><p>${ui.named.length > 1 ? 'Нашёл по названию:' : 'Вот он:'}</p>${ui.named.map(x => { const r = P().ratings[x.id]?.s; return `<button class="nm" data-act="title" data-v="${x.id}" data-c="${x.id}">${poster(x)}<span><b>${esc(x.t)}</b><small>${[x.y, kindName(x), r ? 'твоя оценка ' + r : watched(P(), x.id) ? 'ты смотрел' : ''].filter(Boolean).join(', ')}</small></span></button>`; }).join('')}</div>` : '') + `<p class="got">${ui.named.length && !ui.got ? 'А по твоему вкусу:' : ui.got ? 'Понял так: ' + esc(ui.got) : 'Не разобрал запрос, показываю по твоему вкусу. Попробуй словами: умное, без романтики, как «Наруто».'}</p>` : '');
-  if (!q) { box.innerHTML = `${got}<h1 class="lock" id="lock" data-t="Пусто"></h1><p class="pt">Под такой запрос ничего нет${ui.hidden.size ? ', либо всё уже показал' : ''}.</p><div class="acts">${cta('Сбросить условия', 'reset')}</div>`; $('#big').innerHTML = ''; paint(document.body, { f: '#fff', i: '#000', p: '#000' }); return lockup(); }
-  const x = q.x, ps = ui.who.map(P), w = why(x, M(ui.who[0]), byId), long = x.t.length > 34 && x.t.includes(': '), main = long ? x.t.slice(0, x.t.indexOf(': ')) : x.t.replace(/(?<=\S) \(\d{4}\)$/, ''), c = await colors(x); if (q !== cur[at] || !$('#show')) return;
-  paint(document.body, c);
-  box.innerHTML = `${got}<div><p class="slot">${q.slot}</p><h1 class="lock" id="lock" data-t="${esc(main)}" aria-label="${esc(x.t)}"></h1></div>${long ? `<p class="subt">${esc(x.t.slice(main.length + 2))}</p>` : ''}
-    <p class="pt">${esc(x.p || x.d)}</p><p class="odds"><b>${pct(q.p)}%</b> ${ps.length > 1 ? 'что зайдёт ' + (ps.length > 2 ? 'всем' : 'обоим') : 'что зайдёт'} <span>${ps.length > 1 ? ps.map((p, j) => `${p.id === ui.me ? 'ты' : esc(p.name)} ${pct(q.ps[j])}%`).join(', ') : brief(x)}</span></p>
-    <div class="acts">${cta('Буду смотреть', 'watch', x.id)}${cta('Уже смотрел', 'seen', x.id, 'alt')}<button class="txt" data-act="title" data-v="${x.id}">Трейлер и каст</button><button class="txt" data-act="fold" data-v="nope" aria-expanded="false">Не подходит</button></div>
+  picking();
+  const q = cur[at], box = $('#show'), pals = ui.who.filter(i => i !== ui.me).map(i => P(i).name), got = (pals.length ? `<p class="got duo"><b>Вместе: ты и ${esc(pals.join(', '))}.</b> <button class="txt" data-act="solo">Только для меня</button></p>` : '') + (ui.text ? (ui.named.length ? `<div class="named"><p>${ui.named.length > 1 ? 'Нашёл по названию:' : 'Вот он:'}</p><div class="nms">${ui.named.map(x => { const r = P().ratings[x.id]?.s; return `<button class="nm" data-act="title" data-v="${x.id}" data-still="${x.id}">${scene(x, 'small')}<span><b>${esc(noYear(x.t))}</b><small>${[x.y, kindName(x), r ? 'твоя оценка ' + r : watched(P(), x.id) ? 'ты смотрел' : ''].filter(Boolean).join(', ')}</small></span></button>`; }).join('')}</div></div>` : '') + `<p class="got">${ui.named.length && !ui.got ? 'А по твоему вкусу:' : ui.got ? 'Понял так: ' + esc(ui.got) : 'Не разобрал запрос, показываю по твоему вкусу. Попробуй словами: умное, без романтики, как «Наруто».'}</p>` : '');
+  if (!q) { box.innerHTML = `${got}<h1 class="lock" id="lock">Пусто</h1><p class="pt">Под такой запрос ничего нет${ui.hidden.size ? ', либо всё уже показал' : ''}.</p><div class="acts">${cta('Сбросить условия', 'reset')}</div>`; $('#big').innerHTML = ''; $('#tabs3').innerHTML = ''; paint(document.body, { f: '#111', i: '#fff', p: '#fff' }); return lockup(); }
+  const x = q.x, ps = ui.who.map(P), w = why(x, M(ui.who[0]), byId), long = x.t.length > 34 && x.t.includes(': '), main = long ? x.t.slice(0, x.t.indexOf(': ')) : noYear(x.t), c = await tone(x); if (q !== cur[at] || !$('#show')) return;
+  paint(document.body, c); $('#res').style.setProperty('--k', c.k); $('meta[name="theme-color"]').content = c.f;
+  const big = main.length > 26 ? 'l3' : main.length > 13 ? 'l2' : '';
+  box.innerHTML = `${got}<div class="ttl">${SLOT.includes(q.slot) ? `<p class="slot">${q.slot}</p>` : ''}<h1 class="lock ${big}" id="lock" aria-label="${esc(x.t)}">${esc(main)}</h1>${long ? `<p class="subt">${esc(x.t.slice(main.length + 2))}</p>` : ''}</div>
+    ${gist(x)}<p class="pt"><span>${esc(x.p || x.d)}&ensp;</span><button class="tvl" data-act="title" data-v="${x.id}">Трейлер и каст</button></p>
+    <div class="bot">${two(pct(q.p) + '%', ps.length > 2 ? 'зайдёт всем' : ps.length > 1 ? 'зайдёт обоим' : 'зайдёт тебе', x, ps.length > 1 ? ps.map((p, j) => `${p.id === ui.me ? 'ты' : esc(p.name)} ${pct(q.ps[j])}%`).join(', ') : '')}
+    <div class="acts">${cta('Буду смотреть', 'watch', x.id)}${cta('Уже смотрел', 'seen', x.id, 'alt')}<button class="txt" data-act="fold" data-v="nope" aria-expanded="false">Не подходит</button></div></div>
     <div class="ws fold" id="nope" hidden>${[['Не сегодня', 'later'], ['Не моё', 'no'], ['Мрачно', 'D'], ['Медленно', 'P'], ['Длинно', 'long'], ['Нет озвучки', 'dub']].map(a => chip(a[0], false, 'skip', x.id + '|' + a[1])).join('')}</div>`;
-  $('#big').innerHTML = `<button class="open" data-act="title" data-v="${x.id}" aria-label="${esc(x.t)}: трейлер, сюжет, каст">${poster(x, 'full', true)}</button>`; clearTimeout(soon); soon = setTimeout(() => { if (q === cur[at]) info(x.id).catch(() => {}); }, 900); // карточка откроется сразу
-  tint($('#big')); document.querySelectorAll('#tabs3 [data-act="tab3"]').forEach((e, i) => e.setAttribute('aria-pressed', i === at)); lockup();
+  screen(x); drawNext(); clearTimeout(soon); soon = setTimeout(() => { if (q === cur[at]) info(x.id).catch(() => {}); cur.forEach(o => { const u = still(o.x, 'medium'); if (u) new Image().src = u; }); }, 900); // карточка и соседние кадры откроются сразу
+  tint(box); lockup();
 }
+// новый кадр ложится поверх старого, старый потом убираем
+function screen(x) {
+  const b = $('#big'); if (b.dataset.id === x.id && b.firstChild) return; b.dataset.id = x.id;
+  const e = document.createElement('button'); e.className = 'fr'; e.dataset.act = 'title'; e.dataset.v = x.id; e.setAttribute('aria-label', x.t + ': трейлер, сюжет, каст'); e.tabIndex = -1; e.append(frame(x)); b.append(e); setTimeout(() => { while (b.firstChild && b.lastChild === e && b.firstChild !== e) b.firstChild.remove(); }, 600);
+}
+const SLOT = ['Попробовать новое', 'Покороче, на вечер-два'];
 const cap1 = t => t[0].toUpperCase() + t.slice(1);
-// Название как на афише: строки одной ширины, кегль каждой подобран под колонку
-const FD = '"Sofia Sans Extra Condensed"', cv = document.createElement('canvas').getContext('2d');
+// Длинное название или низкое окно: сначала прячем описание, потом мельчим название, чтобы кнопки остались на экране
+const shade = () => { const r = $('#res'), s = $('#show'); if (r && s) r.style.setProperty('--t', Math.round(r.getBoundingClientRect().bottom - s.getBoundingClientRect().top) + 'px'); };
 async function lockup() {
-  const e = $('#lock'); if (!e) return; try { await document.fonts.load(`900 100px ${FD}`, 'Яй'); } catch {} if (!e.isConnected) return; fit();
-  const wd = e.dataset.t.toUpperCase().split(/\s+/), W = e.clientWidth, H = Math.max(innerWidth > 860 ? 140 : innerHeight < 600 ? 60 : 96, Math.min(innerWidth < 861 ? innerHeight * .2 : (innerHeight - 100 - 1.15 * ($('.pend')?.offsetHeight || 0)) * (ui.words ? .28 : .42), 420)); cv.font = `900 100px ${FD}`; const w = t => cv.measureText(t).width; let best = null; const n0 = wd.length;
-  const cut = (i, n, acc) => { if (n === 1) { const L = [...acc, wd.slice(i).join(' ')], z = L.map(t => Math.min(W / w(t) * 100, H)), hgt = L.reduce((a, t, k) => a + z[k] * (/[ЙЁ]/.test(t) ? .9 : .76) + (/[ДЦЩ]/.test(t) && k < L.length - 1 ? z[k] * .1 : 0), 0), k = Math.min(1, H / hgt), v = Math.min(...z) * k + .25 * Math.max(...z) * k - (L.slice(0, -1).some(t => /(^|\s)\S{1,2}$/.test(t)) ? 14 : 0) - (n0 > 1 && L.some(t => t.length < 3) ? 90 : 0); if (!best || v > best.v) best = { v, L, z: z.map(q => q * k) }; return; } for (let j = i + 1; j <= wd.length - n + 1; j++) cut(j, n - 1, [...acc, wd.slice(i, j).join(' ')]); };
-  for (let n = 1; n <= Math.min(4, wd.length); n++) cut(0, n, []);
-  e.innerHTML = best.L.map((t, i) => `<span style="font-size:${best.z[i].toFixed(1)}px${/[ЙЁ]/.test(t) ? ';padding-top:.14em' : ''}${/[ДЦЩ]/.test(t) && i < best.L.length - 1 ? ';padding-bottom:.1em' : ''}">${esc(t)}</span>`).join('');
-  const b = $('#big'), nope = $('#nope'); b.classList.remove('off'); // длинное название ужимаем, чтобы процент и кнопки остались на экране
-  const box = $('#show'), over = () => ui.words ? 0 : document.documentElement.scrollHeight - innerHeight - (nope && !nope.hidden ? nope.offsetHeight + 14 : 0); box.classList.remove('tight');
-  if (over() > e.offsetHeight * .3) box.classList.add('tight');
-  if (over() > 0) { const k = Math.min(1, Math.max(.45, 24 / Math.min(...best.z), 1 - (over() + 2) / e.offsetHeight)); for (const s of e.children) s.style.fontSize = parseFloat(s.style.fontSize) * k + 'px'; }
-  b.classList.toggle('off', innerWidth < 861 && b.offsetHeight < 60); // полоска вместо постера никому не нужна
+  const e = $('#lock'), box = $('#show'); if (!e || !e.clientWidth) return; try { await document.fonts.load('700 60px Jost', 'Яй'); } catch {} if (!e.isConnected) return;
+  const nope = $('#nope'), over = () => document.documentElement.scrollHeight - innerHeight - (nope && !nope.hidden ? nope.offsetHeight : 0) > 1; box.classList.remove('tight'); e.style.fontSize = '';
+  let s = parseFloat(getComputedStyle(e).fontSize); const s0 = s, cut = k => { while ((over() || e.scrollWidth > box.clientWidth) && s > s0 * k && s > 25) e.style.fontSize = (s *= .94) + 'px'; }; if (ui.words) return;
+  cut(.74); if (over()) { box.classList.add('tight'); cut(.5); }
+  shade();
 }
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(lockup, 120); });
 const step = d => { if (cur.length) { at = (at + d + cur.length) % cur.length; drawShow(); } };
 addEventListener('keydown', e => { if (view() === 'pick' && !sheet.open && !e.target.matches('input')) { if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1); } });
-let sx = null, sy; addEventListener('touchstart', e => { sx = e.target.closest('#big') ? e.touches[0].clientX : null; sy = e.touches[0].clientY; }, { passive: true }); addEventListener('touchend', e => { if (sx === null) return; const d = e.changedTouches[0].clientX - sx; if (Math.abs(d) > 50 && Math.abs(e.changedTouches[0].clientY - sy) < 60) step(d < 0 ? 1 : -1); });
+let sx = null, sy; addEventListener('touchstart', e => { sx = e.target.closest('#res') && !e.target.closest('.req, .ws, .nm') ? e.touches[0].clientX : null; sy = e.touches[0].clientY; }, { passive: true }); addEventListener('touchend', e => { if (sx === null) return; const d = e.changedTouches[0].clientX - sx; if (Math.abs(d) > 50 && Math.abs(e.changedTouches[0].clientY - sy) < 60) step(d < 0 ? 1 : -1); });
 
 // ——— экран «Каталог» ———
 const CAT0 = () => ({ q: '', on: { mine: { new: 1 } }, sort: [['p', -1]] });
@@ -184,14 +203,14 @@ const alike = async x => { const c = ctx(new Set([kind(x)])), ok = y => y && y.i
 function openTitle(id) {
   const x = byId.get(id), c = ctx(), ps = ui.who.map(P), r = P().ratings[id], seen = watched(P(), id), kin = x.fam && Object.entries(P().ratings).map(([i, q]) => ({ id: i, s: q.s, t: byId.get(i)?.t, f: byId.get(i)?.fam })).find(q => q.f === x.fam && q.s && q.id !== id), head = first(x), L = parts(x); ed = null; open = id;
   const back = trail.length && byId.get(trail.at(-1));
-  sheet.innerHTML = `<div class="sh split" data-c="${x.id}">${poster(x, '', true)}<div class="shb"><div class="hd">${back ? `<button class="txt" data-act="back">Назад к ${qt(back.t)}</button>` : ''}<button class="x" data-act="close">Закрыть</button></div><h2>${esc(x.t)}</h2><p class="pt">${esc(x.p || x.d)}</p>${x.rec ? '<p>Это нарезка сериала, лучше смотреть сам сериал.</p>' : ''}${!seen && kin ? `<p>Это та же история, что ${qt(kin.t)}, у тебя ${kin.s}. Если уже смотрел, отметь.</p>` : x.pre === 'нет' ? '<p>Это продолжение, начала истории в базе нет.</p>' : ''}${!kin && head !== x ? `<p>Это продолжение, начинать с <button class="txt" data-act="title" data-v="${head.id}">${qt(head.t)}</button></p>` : ''}<p class="odds">${r?.s ? `<b>${r.s}</b> твоя оценка` : seen ? '<b>✓</b> смотрел, без оценки' : `<b>${pct(c.p(x))}%</b> что зайдёт`} <span>${brief(x)}, ${x.y || ''}</span></p>
+  sheet.innerHTML = `<div class="sh film" data-still="${x.id}"><div class="hero" id="hero"><div class="hd">${back ? `<button class="txt" data-act="back">Назад к ${qt(back.t)}</button>` : ''}<button class="x" data-act="close">Закрыть</button></div><div><h2>${esc(noYear(x.t))}</h2>${gist(x)}</div></div><div class="shb"><p class="pt">${esc(x.p || x.d)}</p>${x.rec ? '<p>Это нарезка сериала, лучше смотреть сам сериал.</p>' : ''}${!seen && kin ? `<p>Это та же история, что ${qt(kin.t)}, у тебя ${kin.s}. Если уже смотрел, отметь.</p>` : x.pre === 'нет' ? '<p>Это продолжение, начала истории в базе нет.</p>' : ''}${!kin && head !== x ? `<p>Это продолжение, начинать с <button class="txt" data-act="title" data-v="${head.id}">${qt(head.t)}</button></p>` : ''}${r?.s ? two(r.s, 'твоя оценка', x) : seen ? two('✓', 'смотрел, без оценки', x) : two(pct(c.p(x)) + '%', ps.length > 2 ? 'зайдёт всем' : ps.length > 1 ? 'зайдёт обоим' : 'зайдёт тебе', x)}
     <div class="acts">${r?.s ? cta('Изменить оценку', 'rate', id) : seen ? `${cta('Поставить оценку', 'rate', id)}<button class="txt" data-act="unseen" data-v="${id}">Не смотрел</button>` : `${cta('Буду смотреть', 'watch', id)}${cta('Уже смотрел', 'seen', id, 'alt')}<button class="txt" data-act="skip" data-v="${id}|no">Не моё</button>`}${mates.button(id)}</div><div id="adv" class="adv" hidden></div>${mates.extra(id)}
     <div id="mTop" class="mblk">${card.waiting}</div>
     <section class="blk det"><h3>Почему тебе</h3>${facts(x, ps, ps.map((_, i) => M(ui.who[i]).predict(x).p))}</section>
     <div id="mCast" class="mblk"></div>
     ${L.length > 1 ? `<section class="blk"><h3>Вся история по порядку</h3><ol class="parts">${L.map((y, i) => `<li ${i > 5 && y !== x ? 'hidden' : ''} ${y === x ? 'aria-current="true"' : ''}><button data-act="title" data-v="${y.id}">${esc(y.t)}</button><small>${[y.y, kindName(y), P().ratings[y.id]?.s ? 'твоя ' + P().ratings[y.id].s : watched(P(), y.id) ? 'смотрел' : ''].filter(Boolean).join(', ')}</small></li>`).join('')}</ol>${L.length > 6 ? '<button class="txt" data-act="allparts">Все части: ' + L.length + '</button>' : ''}</section>` : ''}
     <section class="blk"><h3>Похожее</h3><div class="shelf six" id="mLike"></div></section></div></div>`;
-  tint(sheet); if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; fill(x); alike(x).then(l => { const e = $('#mLike'); if (open !== x.id || !e) return; e.innerHTML = l.map(([y, why]) => tile(y, P().ratings[y.id], 'title', y.id, why)).join(''); tint(e); });
+  $('#hero').prepend(frame(x)); tone(x).then(c => { if (open === x.id) $('#hero')?.style.setProperty('--k', c.k); }); tint(sheet); if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; fill(x); alike(x).then(l => { const e = $('#mLike'); if (open !== x.id || !e) return; e.innerHTML = l.map(([y, why]) => tile(y, P().ratings[y.id], 'title', y.id, why)).join(''); tint(e); });
 }
 async function fill(x) {
   let d = null; try { d = await info(x.id); } catch {} if (open !== x.id || !$('#mTop')) return; // пока ждали, открыли другое
@@ -212,7 +231,7 @@ function drawDeck(fresh) {
   if (fresh || !ui.q) ui.q = question(M(), P(), cat, byId, ui.qn, known);
   const q = ui.q, d = $('#deck'), foot = `<span>${ui.delta ? 'Сдвинулось: ' + esc(ui.delta) : 'Каждый ответ сразу меняет подбор'}</span><button class="txt" data-act="qskip">${ui.q?.kind === 'detail' ? 'Ничего из этого' : 'Пропустить'}</button>`;
   if (!q) { d.innerHTML = '<h2>Вопросы кончились</h2><p>Дальше вкус уточняют оценки.</p>'; return; }
-  const pan = (v, x, t, cap) => `<button class="pan" data-act="ans" data-v="${v}" ${x ? `data-c="${x.id}"` : ''}>${x?.img ? `<img src="${esc(pic(x, 'b'))}" alt="">` : ''}<span><b>${t}</b>${cap ? `<small>${cap}</small>` : ''}</span></button>`;
+  const pan = (v, x, t, cap) => `<button class="pan" data-act="ans" data-v="${v}" ${x ? `data-still="${x.id}"` : ''}>${scene(x)}<span><b>${t}</b>${cap ? `<small>${cap}</small>` : ''}</span></button>`;
   d.removeAttribute('data-c'); d.removeAttribute('style');
   if (q.kind === 'duel') { const [A, B] = samples(q, cat, k => !P().meta['no:' + k]); d.innerHTML = `<h2>Что тебе ближе?</h2><div class="pans">${pan(1, A, esc(q.ta), 'например, ' + esc(A.t))}${pan(-1, B, esc(q.tb), 'например, ' + esc(B.t))}</div><div class="df"><button class="txt" data-act="ans" data-v="0">Одинаково</button><button class="txt" data-act="ans" data-v="none">Ничего из этого</button>${foot}</div>`; }
   else if (q.kind === 'pair') d.innerHTML = `<h2>Что включил бы раньше?</h2><div class="pans">${[[1, q.a], [-1, q.b]].map(([v, x]) => pan(v, x, esc(x.t), esc(x.p || meta(x)))).join('')}</div><div class="df"><button class="txt" data-act="ans" data-v="0">Одинаково</button><button class="txt" data-act="ans" data-v="none">Ничего из этого</button>${foot}</div>`;
@@ -242,9 +261,9 @@ function drawAcc() {
 const bare = () => Object.entries(P().skip).filter(([id, k]) => k.why === 'seen' && !P().ratings[id] && byId.has(id)).sort((a, b) => b[1].at - a[1].at).map(a => a[0]);
 function viewRated() {
   if (ui.list === 'bare' && !bare().length) ui.list = 'all';
-  const p = P(); app.innerHTML = `<section class="page rated"><form class="find ask" data-form="find"><input id="f" value="${esc(ui.find)}" autocomplete="off" enterkeyhint="search" placeholder="Что оценим? Аниме, сериал, фильм" aria-label="Поиск тайтла"></form><div id="found"></div>
+  const p = P(); app.innerHTML = `<section class="page rated"><form class="find ask" data-form="find"><input id="f" value="${esc(ui.find)}" autocomplete="off" enterkeyhint="search" placeholder="Что оценим? Аниме, сериал, фильм" aria-label="Поиск тайтла"></form><div id="found"></div>${waiting().length ? `<section class="how"><h2>Ну как?</h2><ul>${waiting().map(x => `<li data-c="${x.id}">${poster(x)}<div><b>${esc(noYear(x.t))}</b><div class="acts"><button class="txt" data-act="rate" data-v="${x.id}">Оценить</button><button class="txt" data-act="unwatch" data-v="${x.id}">Не включал</button></div></div></li>`).join('')}</ul></section>` : ''}
     <div class="ws tabs">${[['all', 'Все'], ['film', 'Фильмы'], ['anime', 'Аниме'], ['series', 'Сериалы'], ['toon', 'Мультфильмы'], ...(bare().length ? [['bare', 'Без оценки']] : [])].map(t => chip(t[1], ui.list === t[0], 'tab', t[0])).join('')}</div><button class="txt mark" data-act="grid">Отметить сразу много</button><div class="shelf" id="shelf"></div></section>`;
-  drawShelf(); drawFound();
+  tint(app); drawShelf(); drawFound();
 }
 function tile(x, r, act = 'rate', v = x.id, why = '') { return `<button class="tile" data-act="${act}" data-v="${esc(v)}" data-c="${x.id}">${poster(x)}<span class="tx">${r?.s ? `<b>${r.s}</b>` : ''}<span>${esc(x.t)}<small>${why ? why + (x.y ? ', ' + x.y : '') : r ? (r.plus?.length || r.minus?.length ? esc([...(r.plus || []).map(a => '+ ' + (topicOf(a) || a)), ...(r.minus || []).map(a => '− ' + (topicOf(a) || a))].slice(0, 3).join(', ')) : r.est ? 'балл примерный, поправь' : '') : esc([x.k === 'anime' ? 'аниме' : x.film ? 'фильм' : 'сериал', x.y].filter(Boolean).join(', '))}</small></span></span></button>`; }
 function drawShelf() {
@@ -294,13 +313,13 @@ async function openPeople() {
   try { const n = await api('/api/net'), e = $('#net'); if (e) e.innerHTML = n.url ? `<div class="qr">${n.qr ? `<img src="/api/qr.png?${Date.now()}" alt="QR-код с адресом сайта">` : ''}<p>Наведи камеру. Телефон должен быть в том же Wi-Fi, а Мак включён.<br><b>${esc(n.url)}</b></p></div>` : '<p>Мак не в сети. Подключись к Wi-Fi и открой это окно снова.</p>'; } catch { const e = $('#net'); if (e) e.innerHTML = '<p>Сервер не ответил.</p>'; }
 }
 const top3 = () => { const c = { need: {}, types: new Set(), kor: false, like: null, epMax: 0, minMax: 0, time: '' }; const l = rank(cat, [M()], [P()], c, new Set()), out = []; for (const q of l) { if (out.length > 2 || q.p < l[0].p - .12) break; if (!out.some(o => sameTaste(o.x, q.x) > .9)) out.push(q); } return out.length > 2 ? out : l.slice(0, 3); };
-const greet = meet({ sheet, P, M, save, cat: () => cat, byId: () => byId, known: () => known, poster, pic, esc, qt, cta, chip, aspects, meta, tint, toast, say: () => verdict(true), top: top3, pct, done: () => { ui.q = null; ui.delta = ''; if (view() === 'pick') render(); else location.hash = 'pick'; } });
+const greet = meet({ sheet, P, M, save, cat: () => cat, byId: () => byId, known: () => known, poster, scene, esc, qt, cta, chip, aspects, meta, tint, toast, say: () => verdict(true), top: top3, pct, done: () => { ui.q = null; ui.delta = ''; if (view() === 'pick') render(); else location.hash = 'pick'; } });
 
 // ——— маршруты и действия ———
 const NAV = [['pick', 'Подбор'], ['cat', 'Каталог'], ['taste', 'Вкус'], ['rated', 'Оценки']];
 const view = () => { const h = location.hash.slice(1); return h === 'me' || NAV.some(n => n[0] === h) ? h : /^u=\w+$/.test(h) ? 'u' : 'pick'; };
 const mates = club({ app, sheet, P, M, byId: () => byId, cat: () => cat, esc, qt, chip, cta, poster, tile, tint, toast, pct, pl, kind, render: k => render(k), own: id => own.some(x => x.id === id), open: id => { trail = []; openTitle(id); }, hello: () => greet.open(),
-  dress: async x => { const v = location.hash; if (!x) return; const c = await colors(x); if (location.hash === v && ['me', 'u'].includes(view())) paint(document.body, c); }, // страница в цвет любимого
+  dress: async x => { const v = location.hash; if (!x) return; const c = await tone(x); if (location.hash === v && ['me', 'u'].includes(view())) paint(document.body, c); }, // страница в цвет любимого
   duo: (me, id) => { ui.me = me; ui.who = [me, id]; ls.set('me', me); ls.set('who', ui.who); act.reset0(); location.hash = 'pick'; } });
 const door = () => { const m = /^#f=([\w-]+)$/.exec(location.hash); if (m) { cloud.invited(m[1]); history.replaceState(null, '', '#me'); } return !!m; }; // пришли по приглашению
 cloud.connect({ prof: id => S.profiles[id], me: () => S.profiles[ui.me], has: id => byId.has(id), custom: () => Object.fromEntries(own.map(x => [x.id, x])),
@@ -313,7 +332,7 @@ cloud.connect({ prof: id => S.profiles[id], me: () => S.profiles[ui.me], has: id
 const quiet = () => !sheet.open && !document.activeElement?.matches('input');
 const face = () => { const n = mates.badge(), e = $('#me'); e.innerHTML = `<span>${esc(P()?.name || (cloud.ON ? 'Войти' : ''))}</span>${n ? `<i aria-label="Новых советов: ${n}">${n}</i>` : ''}`; e.toggleAttribute('data-on', view() === 'me' || view() === 'u'); };
 function render(keep) {
-  const y = scrollY, v = view(); $('#nav').innerHTML = NAV.map(n => `<a href="#${n[0]}" ${n[0] === v ? 'aria-current="page"' : ''}>${n[1]}</a>`).join('');
+  const y = scrollY, v = view(), w = waiting().length; $('#nav').innerHTML = NAV.map(n => `<a href="#${n[0]}" ${n[0] === v ? 'aria-current="page"' : ''}>${n[1]}${n[0] === 'rated' && w ? `<sup aria-label="ждут оценки: ${w}">${w}</sup>` : ''}</a>`).join('');
   face(); document.body.dataset.v = v; if (v !== 'pick') ['f', 'i', 'p'].forEach(k => document.body.style.removeProperty('--' + k));
   if (v === 'me') { mates.view(); return keep ? scrollTo(0, y) : scrollTo(0, 0); }
   if (!ui.me) { app.innerHTML = `<section class="page hi"><h1>Кто смотрит?</h1><p>Назовись и ответь на несколько вопросов. Это пара минут, зато дальше советы будут под тебя.</p><form class="newp" data-form="newp"><input name="name" maxlength="24" placeholder="Твоё имя" aria-label="Имя" required><button class="go">Начать</button></form>${cloud.ON ? '<p>Уже есть кабинет? <button class="txt" data-act="cab">Войти</button></p>' : ''}</section>`; return; }
@@ -326,9 +345,9 @@ const act = {
   me: v => { ui.me = v; ui.who = [v]; ls.set('me', v); ls.set('who', ui.who); ui.q = null; ui.delta = ''; if (sheet.open) sheet.close(); render(); },
   solo: () => { ui.who = [ui.me]; ls.set('who', ui.who); ui.hidden.clear(); drawFilters(); drawResults(); }, reset0: () => { ui.moods.clear(); ui.types.clear(); ui.time = 'any'; ui.text = ''; ui.hidden.clear(); },
   more: () => { cur.forEach(r => ui.hidden.add(r.x.id)); drawResults(true); }, reset: () => { ui.moods.clear(); ui.types.clear(); ui.time = 'any'; ui.text = ''; ui.hidden.clear(); $('#q').value = ''; drawFilters(); drawResults(); },
-  watch: async v => { for (const w of ui.who.filter(i => S.profiles[i])) { const q = M(w).predict(byId.get(v)); await save([{ c: 'watch', k: v, v: { at: Date.now(), p: +q.p.toFixed(3), m: +q.m.toFixed(2) } }], w); } cloud.mark(v, 'watch'); if (sheet.open) sheet.close(); toast('Приятного! Потом спрошу, как оно.'); render(true); },
+  watch: async v => { for (const w of ui.who.filter(i => S.profiles[i])) { const q = M(w).predict(byId.get(v)); await save([{ c: 'watch', k: v, v: { at: Date.now(), p: +q.p.toFixed(3), m: +q.m.toFixed(2) } }], w); } cloud.mark(v, 'watch'); if (sheet.open) sheet.close(); toast('Приятного! Потом отметь в «Оценках», как оно.'); render(true); },
   unwatch: async v => { await save([{ c: 'watch', k: v, v: null }]); render(true); },
-  tab3: v => { at = +v; drawShow(); }, words: (v, b) => { ui.words = !ui.words; $('.words').classList.toggle('on', ui.words); b.setAttribute('aria-expanded', ui.words); drawFilters(); lockup(); },
+  tab3: v => { at = +v; drawShow(); }, words: (v, b) => { ui.words = !ui.words; $('.words').classList.toggle('on', ui.words); b.setAttribute('aria-expanded', ui.words); drawFilters(); picking(); lockup(); },
   fold: (v, b) => { const e = document.getElementById(v), on = e.hidden; app.querySelectorAll('.fold').forEach(q => { if (q !== e && q.parentElement === e.parentElement) q.hidden = true; }); e.hidden = !on; document.querySelectorAll('[data-act="fold"]').forEach(q => { const t = document.getElementById(q.dataset.v); if (t) q.setAttribute('aria-expanded', !t.hidden); }); lockup(); if (on) e.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' }); },
   skip: async v => { const [id, w] = v.split('|'), ops = w === 'dub' ? [{ c: 'nodub', k: id, v: 1 }] : [{ c: 'skip', k: id, v: { why: w === 'no' ? 'no' : 'later', r: w, at: Date.now() } }]; const d = await save(ops); if (w === 'no') cloud.mark(id, 'no'); if (w === 'long') ui.time = ui.time === 'any' ? 'few' : ui.time; toast(d ? 'Учёл. Сдвинулось: ' + d : w === 'dub' ? 'Больше не покажу' : w === 'long' ? 'Показываю покороче' : 'Убрал'); if (sheet.open) sheet.close(); if (view() === 'pick') { drawFilters(); drawResults(); } else render(true); },
   title: v => { if (sheet.open && open && open !== v) trail.push(open); else if (!sheet.open) trail = []; openTitle(v); }, back: () => openTitle(trail.pop()), again: v => { $('#mTop').innerHTML = card.waiting; fill(byId.get(v)); },
