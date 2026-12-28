@@ -2,4 +2,4 @@
 
 Подбор фильмов, аниме, сериалов и мультфильмов под вкус. Открывается в браузере, оценки хранятся только в нём.
 
-Некоммерческий проект. Премьеры обновляются сами каждые 6 часов (`.github/workflows/soon.yml`). Данные: Wikidata, Shikimori, AniList, TVmaze, Cinemeta, KinoCheck, русская Википедия (тексты по CC BY-SA 4.0, ссылка на статью в карточке), средние оценки фильмов и часть связей «Похожее» посчитаны по MovieLens (GroupLens, F. M. Harper, J. A. Konstan, The MovieLens Datasets). Постеры и трейлеры открываются с сайтов-источников.
+Некоммерческий проект. Премьеры обновляются сами раз в сутки (`.github/workflows/soon.yml`). Данные: Wikidata, Shikimori, AniList, TVmaze, Cinemeta, KinoCheck, русская Википедия (тексты по CC BY-SA 4.0, ссылка на статью в карточке), средние оценки фильмов и часть связей «Похожее» посчитаны по MovieLens (GroupLens, F. M. Harper, J. A. Konstan, The MovieLens Datasets). Постеры и трейлеры открываются с сайтов-источников.

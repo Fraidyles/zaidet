@@ -1,6 +1,6 @@
 // Вкладка «Скоро»: продолжения того, что человек смотрит, и новинки под его вкус. Список собирает tools/soon.py, личное считаем здесь.
 import { prep, kind, kindName, watched, banned, mark } from './engine.js';
-import { api } from './net.js';
+import { api, WEB } from './net.js';
 const NOM = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'], GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 const iso = (d = new Date()) => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), gap = d => Math.round((Date.parse(d) - Date.parse(iso())) / 864e5);
 const far = d => gap(d) > 300 ? ' ' + d.slice(0, 4) : '';
@@ -25,7 +25,7 @@ export function soon({ app, sheet, P, M, byId, cat, esc, qt, cta, chip, poster, 
     if (job || (data && Date.now() - got < 36e5)) return job; const was = data?.at;
     job = api('/api/soon').then(r => { got = Date.now(); fail = false; if (r.at === was) return; data = r; own = new Map(); for (const x of r.items) { const b = base(x), self = b && (x.src === 'tv' || x.of === x.id); x.g ||= []; x.film = !!x.film; x.sim = [];
       if (self) { x.self = 1; x.g = b.g; x.toon = b.toon; x.kor = b.kor; x.c = b.c; x.min = b.min; x.p = b.p || x.p; x.img = b.img || x.img; x.big = b.big || x.big; }
-      const f = b?.f && Array.isArray(b.f) ? [...b.f] : guess(x, cat()); if (f) { x.f = f; x.sure = !!b; x.sc = 0; x.mv = undefined; prep([x]); if (x.film && x.k !== 'anime') x.mv = -.5; } own.set(x.id, x); } }).catch(() => { fail = true; }).finally(() => { job = null; const old = !data || Date.now() - Date.parse(data.at) > 22e6; if (old && tries++ < 8) setTimeout(() => { got = 0; if (live()) load(); }, 3e4); if (live() && (data?.at !== was || !data)) draw(); });
+      const f = b?.f && Array.isArray(b.f) ? [...b.f] : guess(x, cat()); if (f) { x.f = f; x.sure = !!b; x.sc = 0; x.mv = undefined; prep([x]); if (x.film && x.k !== 'anime') x.mv = -.5; } own.set(x.id, x); } }).catch(() => { fail = true; }).finally(() => { job = null; const old = !data || (!WEB && Date.now() - Date.parse(data.at) > 22e6); if (old && tries++ < 8) setTimeout(() => { got = 0; if (live()) load(); }, 3e4); if (live() && (data?.at !== was || !data)) draw(); });
     return job;
   }
   // что человек уже смотрит: сама история или любая её часть

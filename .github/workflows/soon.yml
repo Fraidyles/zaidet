@@ -1,9 +1,14 @@
-# Премьеры для вкладки «Скоро»: собрать заново каждые 6 часов и положить одним файлом в ветку soon. Сам сайт при этом не пересобирается.
+# Премьеры для вкладки «Скоро»: собрать заново раз в сутки и положить одним файлом в ветку soon. GitHub иногда пропускает запуски, поэтому попыток в день четыре: первая удачная собирает, остальные видят свежий список и сразу выходят. Сам сайт при этом не пересобирается.
 name: soon
 on:
   schedule:
-    - cron: '23 */6 * * *'
+    - cron: '23 1,7,13,19 * * *' # 5:23, 11:23, 17:23 и 23:23 по Тбилиси
   workflow_dispatch:
+    inputs:
+      force:
+        description: Собрать, даже если список свежий
+        type: boolean
+        default: false
 permissions:
   contents: write
   actions: write
@@ -24,9 +29,24 @@ jobs:
         run: |
           mkdir -p out
           curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/soon/soon.json" -o out/soon.json || cp data/soon.json out/soon.json
+      - name: Пора ли собирать
+        id: age
+        env:
+          FORCE: ${{ inputs.force }}
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_OUTPUT"
+          import datetime as dt, json, os
+          try: d = json.load(open('out/soon.json')); ok = d['ok']; at = min(dt.datetime.fromisoformat(ok[k]) for k in ('tv', 'anime', 'film'))
+          except Exception: at = dt.datetime(2000, 1, 1, tzinfo=dt.timezone.utc)
+          hours = (dt.datetime.now(dt.timezone.utc) - at).total_seconds() / 3600
+          print('go=' + ('yes' if os.environ.get('FORCE') == 'true' or hours > 18 else 'no'))
+          print('hours=%.1f' % hours)
+          PY
       - name: Собрать премьеры
+        if: steps.age.outputs.go == 'yes'
         run: python3 tools/soon.py data/catalog.json out/soon.json
       - name: Выложить
+        if: steps.age.outputs.go == 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
