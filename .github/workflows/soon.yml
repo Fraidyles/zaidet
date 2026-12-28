@@ -1,0 +1,38 @@
+# Премьеры для вкладки «Скоро»: собрать заново каждые 6 часов и положить одним файлом в ветку soon. Сам сайт при этом не пересобирается.
+name: soon
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency: soon
+jobs:
+  soon:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            tools
+            data/catalog.json
+            data/soon.json
+          sparse-checkout-cone-mode: false
+      - name: Прошлый список
+        run: |
+          mkdir -p out
+          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/soon/soon.json" -o out/soon.json || cp data/soon.json out/soon.json
+      - name: Собрать премьеры
+        run: python3 tools/soon.py data/catalog.json out/soon.json
+      - name: Выложить
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd out
+          git init -q -b soon
+          git add soon.json
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -q -m "Премьеры $(date -u +%F\ %H:%M)"
+          git push -q -f "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" soon
+          gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/soon.yml/enable" || true

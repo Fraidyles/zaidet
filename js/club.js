@@ -1,7 +1,7 @@
 // Личный кабинет и страница друга: только разметка и нажатия. Данные держит cloud.js, вкусы сравнивает match.js.
 import { my, ON, load, loaded, auth, choose, named, invite, rotate, accept, decline, part, advise, waiting, mate, refresh, why, sync } from './cloud.js';
 import { match, best, gifts } from './match.js';
-import { stories, watched, train } from './engine.js';
+import { stories, watched, train, mark } from './engine.js';
 const SECS = [['', 'Всё'], ['film', 'Фильмы'], ['anime', 'Аниме'], ['series', 'Сериалы'], ['toon', 'Мультфильмы']];
 const inApp = () => /; wv\)|FBAN|Instagram|Telegram/i.test(navigator.userAgent) || (/iPhone|iPad/.test(navigator.userAgent) && !/Safari\//.test(navigator.userAgent)); // внутри мессенджера Google вход не пускает
 const and = l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' и ' + l.at(-1);
@@ -48,14 +48,14 @@ export function club(d) {
     if (!on() || my.invite && !my.friends.length) return ''; const rows = my.friends.map(f => { const m = fit(f), top = best(f.prof, M(f.id), byId())[0]?.x, n = my.got.filter(s => s.from === f.uid && waiting().includes(s)).length;
       return `<button class="mate" data-act="cfriend" data-v="${f.uid}" ${top ? `data-c="${top.id}"` : ''}>${top ? poster(top) : '<span class="po"></span>'}<span><b>${esc(f.name)}</b><small>${[m ? `вкусы совпадают на ${pct(m.p)}%` : 'мало оценок, чтобы сравнить', pl(count(f.prof), 'оценка', 'оценки', 'оценок'), n ? pl(n, 'совет', 'совета', 'советов') + ' тебе' : ''].filter(Boolean).join(', ')}</small></span></button>`; }).join('');
     return blk(my.friends.length ? 'Друзья' : 'Друзей пока нет', `${rows ? `<div class="mates">${rows}</div>` : '<p>Отправь ссылку: друг откроет её, войдёт, и вы увидите топы друг друга.</p>'}<div class="acts">${cta('Позвать друга', 'cinvite', '', rows ? 'alt' : '')}</div>${v.link ? `<div class="linkb"><p id="clink">${esc(v.link)}</p><div class="acts">${cta('Скопировать', 'ccopy')}${navigator.share ? txt('Отправить', 'cshare') : ''}${txt('Сделать новую', 'crotate')}</div><p class="sub">Кто откроет ссылку, сможет стать твоим другом и увидеть оценки. Новая ссылка отключает старую.</p></div>` : ''}`); }
-  const fate = s => { const p = mate(s.to).prof, r = p.ratings[s.item]?.s; return r ? `<b>${r}</b>` : watched(p, s.item) ? 'смотрено, без оценки' : s.st === 'watch' ? 'в планах' : s.st === 'no' ? 'мимо' : 'пока без ответа'; };
+  const fate = s => { const p = mate(s.to).prof, r = p.ratings[s.item]?.s; return r ? `<b>${mark(r)}</b>` : watched(p, s.item) ? 'смотрено, без оценки' : s.st === 'watch' ? 'в планах' : s.st === 'no' ? 'мимо' : 'пока без ответа'; };
   const given = (l, who) => { l = l.filter(s => byId().has(s.item)); if (!l.length) return ''; const done = l.filter(s => mate(s.to).prof.ratings[s.item]), hit = done.filter(s => mate(s.to).prof.ratings[s.item].s >= 7).length;
     return blk('Твои советы', `${done.length ? `<p>Зашло ${hit} из ${done.length}.</p>` : ''}<ol class="parts gave">${[...done, ...l.filter(s => !done.includes(s))].slice(0, 30).map(s => `<li><button data-act="title" data-v="${s.item}">${esc(byId().get(s.item).t)}</button><small>${who ? esc(mate(s.to).name) + ': ' : ''}${fate(s)}</small></li>`).join('')}</ol>`); };
   const secs = p => { const has = SECS.filter(s => !s[0] || best(p, M(p.id), byId(), s[0], 1).length); return has.length > 2 ? `<div class="ws">${has.map(s => chip(s[1], v.sec === s[0], 'csec', s[0])).join('')}</div>` : ''; };
   function top(p, mine) {
     if (v.sec && !best(p, M(p.id), byId(), v.sec, 1).length) v.sec = '';
     const all = v.full ? Object.entries(p.ratings).map(([id, r]) => ({ x: byId().get(id), s: r.s })).filter(q => q.x && q.s && (!v.sec || d.kind(q.x) === v.sec)).sort((a, b) => b.s - a.s) : best(p, M(p.id), byId(), v.sec).slice(0, 12), me = self();
-    const note = x => { if (mine) return ''; const r = me?.ratings[x.id]?.s; return r ? 'у тебя ' + r : me && watched(me, x.id) ? 'ты смотрел' : me ? 'тебе ' + chance(x) + '%' : ''; };
+    const note = x => { if (mine) return ''; const r = me?.ratings[x.id]?.s; return r ? 'у тебя ' + mark(r) : me && watched(me, x.id) ? 'ты смотрел' : me ? 'тебе ' + chance(x) + '%' : ''; };
     return blk(v.full ? 'Все оценки' : mine ? 'Твой топ' : 'Топ', `${secs(p)}${all.length ? `<div class="${v.full ? 'shelf' : 'strip'}">${all.map(q => tile(q.x, { s: q.s }, 'title', q.x.id, note(q.x))).join('')}</div>` : `<p>${mine ? 'Здесь будут твои оценки от 7 и выше.' : 'Высоких оценок пока нет.'}</p>`}<div class="acts">${mine ? '<a class="txt" href="#rated">Все мои оценки</a>' : txt(v.full ? 'Только топ' : 'Все оценки: ' + count(p), 'cfull')}</div>`); }
   function account() {
     if (!on()) return `<div class="acts foot">${txt('Профили и перенос', 'people')}</div>`;
@@ -84,18 +84,18 @@ export function club(d) {
   }
 
   // ——— в карточке тайтла ———
-  const extra = id => { if (!on()) return ''; const l = my.friends.map(f => [f, f.prof.ratings[id]?.s]).filter(a => a[1]), r = waiting().filter(s => s.item === id); return `${r.map(s => `<p><b>${esc(mate(s.from).name)} советует.</b> ${esc(s.note)}</p>`).join('')}${l.length ? `<p><b>Друзья.</b> ${l.map(([f, s]) => `${esc(f.name)}: ${s}`).join(', ')}.</p>` : ''}`; };
+  const extra = id => { if (!on()) return ''; const l = my.friends.map(f => [f, f.prof.ratings[id]?.s]).filter(a => a[1]), r = waiting().filter(s => s.item === id); return `${r.map(s => `<p><b>${esc(mate(s.from).name)} советует.</b> ${esc(s.note)}</p>`).join('')}${l.length ? `<p><b>Друзья.</b> ${l.map(([f, s]) => `${esc(f.name)}: ${mark(s)}`).join(', ')}.</p>` : ''}`; };
   const button = id => on() && !own(id) ? txt('Посоветовать', 'cadvise', id, 'aria-expanded="false"') : '';
   function panel(id, uid) {
     const e = $('#adv'); if (!e) return; const x = byId().get(id), free = [], no = [];
-    for (const f of my.friends) { const s = my.sent.find(q => q.to === f.uid && q.item === id), r = f.prof.ratings[id]?.s; if (r || watched(f.prof, id)) no.push(`${f.name}: ${r ? 'уже есть оценка ' + r : 'уже смотрено'}`); else if (s) no.push(`${f.name}: ты уже советовал`); else free.push(f); }
+    for (const f of my.friends) { const s = my.sent.find(q => q.to === f.uid && q.item === id), r = f.prof.ratings[id]?.s; if (r || watched(f.prof, id)) no.push(`${f.name}: ${r ? 'уже есть оценка ' + mark(r) : 'уже смотрено'}`); else if (s) no.push(`${f.name}: ты уже советовал`); else free.push(f); }
     const pick = uid && free.some(f => f.uid === uid) ? uid : free.length === 1 ? free[0].uid : '';
     e.innerHTML = !my.friends.length ? `<h3>Друзей пока нет</h3><p>Позови кого-нибудь, и сможешь советовать.</p><div class="acts">${cta('Позвать друга', 'cab')}</div>` : `<h3>Кому посоветовать?</h3>${free.length ? `<form data-form="cadvise" data-v="${id}"><div class="ws">${free.map(f => chip(`${f.name}, ${chance(x, f.id)}%`, f.uid === pick, 'cto', f.uid)).join('')}</div><p class="sub">Процент: насколько это зайдёт другу.</p><label>Пара слов, если хочешь<input name="note" maxlength="140" autocomplete="off"></label><div class="acts"><button class="go">Отправить совет</button></div></form>` : ''}${no.length ? `<p class="sub">${esc(no.join('. '))}.</p>` : ''}`;
     e.hidden = false; $('[data-act="cadvise"]')?.setAttribute('aria-expanded', true); if (uid) e.scrollIntoView({ block: 'nearest' });
   }
   function present(uid) { // что из моего любимого подойдёт другу
     const f = mate(uid), me = self(), sent = new Set(my.sent.filter(s => s.to === uid).map(s => s.item)), l = gifts(me, f.prof, M(f.id), byId(), stories(cat(), [f.prof])).filter(q => !sent.has(q.x.id) && !own(q.x.id)).slice(0, 18);
-    sheet.innerHTML = `<div class="sh"><button class="x" data-act="close">Закрыть</button><h2>${esc(f.name)}: что посоветовать</h2><p>${l.length ? `Это твоё любимое, чего твой друг ещё не видел. Процент: насколько зайдёт.` : 'Всё твоё любимое другу уже знакомо.'} Другое ищи в каталоге: в карточке есть кнопка «Посоветовать».</p><div class="shelf">${l.map(q => tile(q.x, { s: pct(q.p) + '%' }, 'cgive', uid + '|' + q.x.id, 'у тебя ' + q.s)).join('')}</div></div>`; tint(sheet); if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0;
+    sheet.innerHTML = `<div class="sh"><button class="x" data-act="close">Закрыть</button><h2>${esc(f.name)}: что посоветовать</h2><p>${l.length ? `Это твоё любимое, чего твой друг ещё не видел. Процент: насколько зайдёт.` : 'Всё твоё любимое другу уже знакомо.'} Другое ищи в каталоге: в карточке есть кнопка «Посоветовать».</p><div class="shelf">${l.map(q => tile(q.x, { s: pct(q.p) + '%' }, 'cgive', uid + '|' + q.x.id, 'у тебя ' + mark(q.s))).join('')}</div></div>`; tint(sheet); if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0;
   }
 
   const go = h => { if (sheet.open) sheet.close(); if (location.hash.slice(1) === h) d.render(); else location.hash = h; };

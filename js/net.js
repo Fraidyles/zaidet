@@ -12,6 +12,11 @@ let items; // база, чтобы искать тайтл по номеру
 export async function api(path, body) {
   const s = state();
   if (path === '/api/catalog') { const r = await fetch('data/catalog.json'); if (!r.ok) throw new Error('База не загрузилась'); const c = await r.json(); items = new Map(c.map(x => [x.id, x])); return c; }
+  if (path === '/api/people') { const r = await fetch('data/people.json'); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
+  if (path === '/api/soon') { // свежий список кладёт GitHub Actions в ветку soon, рядом лежит запасной из последней сборки
+    const [a, b] = await Promise.allSettled(['https://raw.githubusercontent.com/Fraidyles/zaidet/soon/soon.json', 'data/soon.json'].map(async u => { const r = await fetch(u, { signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }));
+    const L = [a, b].filter(q => q.value?.items?.length).map(q => q.value).sort((p, q) => p.at < q.at ? 1 : -1); if (!L.length) throw new Error('премьеры не загрузились'); return L[0];
+  }
   if (path === '/api/state') return { ...s, customRev: read(EXTRA, []).length };
   if (path === '/api/custom') { const c = read(EXTRA, []); if (!body) return c; const n = [...c.filter(x => x.id !== body.id), body]; write(EXTRA, n); return { ok: 1, customRev: n.length }; }
   if (path === '/api/profile') { const pid = 'p' + (Math.max(0, ...Object.keys(s.profiles).map(k => +k.slice(1))) + 1); s.profiles[pid] = { id: pid, name: String(body.name).trim().slice(0, 24), ...Object.fromEntries(LISTS.map(k => [k, {}])) }; s.rev++; write(KEY, s); navigator.storage?.persist?.(); return { rev: s.rev, pid, profile: s.profiles[pid] }; }

@@ -67,7 +67,7 @@ const card = (name, p) => ({ name, r: JSON.stringify(Object.fromEntries(Object.e
 // ——— друзья ———
 const json = (t, d) => { try { return JSON.parse(t) ?? d; } catch { return d; } };
 function person(c) { // чужим данным не верим: берём только то, что похоже на оценки
-  if (!c?.uid) return null; const r = json(c.r, {}), R = {}; for (const [k, s] of Object.entries(r)) if (ID.test(k) && Number.isInteger(s) && s > 0 && s < 11) R[k] = { s };
+  if (!c?.uid) return null; const r = json(c.r, {}), R = {}; for (const [k, s] of Object.entries(r)) if (ID.test(k) && Number.isFinite(s) && s >= 1 && s <= 10) R[k] = { s };
   const seen = json(c.seen, []), ban = json(c.ban, []); const name = String(c.name || 'Друг').slice(0, 24), id = 'u:' + c.uid;
   return { id, uid: c.uid, name, raw: c, prof: { id, name, ratings: R, pairs: {}, traits: {}, watch: {}, nodub: {}, skip: Object.fromEntries((Array.isArray(seen) ? seen : []).filter(k => ID.test(k)).map(k => [k, { why: 'seen' }])), meta: Object.fromEntries((Array.isArray(ban) ? ban : []).filter(k => /^no:\w{1,12}$/.test(k)).map(k => [k, 1])) } };
 }

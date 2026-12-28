@@ -1,5 +1,5 @@
 // Подбор: контекст вечера + прогноз вкуса → три варианта, причины, риски и вопросы для уточнения
-import { stories, med, TRAITS, T, total, firstLen, kind, banned } from './engine.js';
+import { stories, med, TRAITS, T, total, firstLen, kind, banned, mark } from './engine.js';
 import { slow } from './catalog.js';
 import { eq, byName } from './name.js';
 
@@ -96,7 +96,7 @@ export function why(x, m, byId) {
   const b = m.because(x), good = b.filter(q => q.y >= 8 && q.k > .2).slice(0, 2).map(q => ({ t: byId.get(q.id).t, y: q.y })), bad = b.slice(0, 2).find(q => q.y <= 6 && q.k > .35);
   const c = m.sides[med(x)].map((w, i) => ({ i, c: w * x.v[i], w })), up = c.filter(q => q.c > .025 && x.v[q.i] > 0 && q.w > 0).sort((a, b) => b.c - a.c).slice(0, 3).map(q => TRAITS[q.i]);
   const K = Object.keys(T), dn = c.filter(q => q.c < -.05).sort((a, b) => a.c - b.c)[0], risk = [];
-  if (x.r) risk.push(x.r); if (bad) risk.push(`Похоже на «${byId.get(bad.id).t}», а он у тебя ${bad.y}.`);
+  if (x.r) risk.push(x.r); if (bad) risk.push(`Похоже на «${byId.get(bad.id).t}», а он у тебя ${mark(bad.y)}.`);
   if (!risk.length && dn) risk.push(cap(BAD[K[dn.i]]) + '.');
   if (!x.film && x.all > 120 && !/сери/.test(x.r)) risk.push(`Длинное: ${x.all} серий.`);
   return { good, up, risk };

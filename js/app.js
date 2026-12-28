@@ -1,8 +1,10 @@
-import { prep, train, TRAITS, T, PLUS, MINUS, reasons, topicOf, stories, total, firstLen, kind, kindName, watched, banned, BANS } from './engine.js';
+import { prep, train, TRAITS, T, PLUS, MINUS, reasons, topicOf, stories, total, firstLen, kind, kindName, watched, banned, BANS, mark } from './engine.js';
 import { MOODS, TIMES, DESCRIBE, parse, rank, three, why, question, traitsFrom, sameTaste, samples, answer } from './pick.js';
 import { KNOWN } from './known.js';
 import { byName, words } from './name.js';
 import { deep, paint, tone, still } from './color.js';
+import { soon as premieres } from './soon.js';
+import * as people from './people.js';
 import { GROUPS, PANEL, WAYS, MOODWAYS, wayName, useful, query, label, count, slow, start, lead } from './catalog.js';
 import * as card from './card.js';
 import { meet } from './meet.js';
@@ -41,9 +43,9 @@ let tt; const toast = t => { const e = $('#toast'); e.textContent = t; e.classLi
 const pct = p => Math.round(p * 100);
 const dur = m => m < 60 ? m + ' мин' : (h => h < 10 ? h.toFixed(1).replace('.0', '').replace('.', ',') : Math.round(h))(m / 60) + ' ч';
 const meta = x => [kindName(x), x.y, x.film ? dur(x.min) : x.ep ? pl(x.ep, 'серия', 'серии', 'серий') + (x.all > x.ep ? ` в 1-м сезоне, всего ${x.all}` : '') + ', ' + dur(firstLen(x)) : x.all ? pl(x.all, 'серия', 'серии', 'серий') + ' всего' : ''].filter(Boolean).join(' · ') + (x.on ? ' · ещё выходит' : '');
-const poster = (x, c = '', big) => `<span class="po ${c}" data-c="${x.id}" ${big && x.img && byId.has(x.id) ? `style="background-image:url(${pic(x, 's')})"` : ''}><em>${esc(x.t)}</em>${x.img ? `<img src="${byId.has(x.id) ? esc(pic(x, big ? 'b' : 's')) : esc(x.img)}" alt="" ${big ? '' : 'loading="lazy"'} onerror="this.parentNode.classList.add('bad');this.remove()">` : ''}</span>`;
+const poster = (x, c = '', big) => `<span class="po ${c}" data-c="${x.id}" ${big && x.img && any(x.id) ? `style="background-image:url(${pic(x, 's')})"` : ''}><em>${esc(x.t)}</em>${x.img ? `<img src="${any(x.id) ? esc(pic(x, big ? 'b' : 's')) : esc(x.img)}" alt="" ${big ? '' : 'loading="lazy"'} onerror="this.parentNode.classList.add('bad');this.remove()">` : ''}</span>`;
 // каждому элементу с data-c — цвета его постера
-const tint = (root = document) => { root.querySelectorAll('[data-c]').forEach(async e => { const x = byId.get(e.dataset.c); if (x) paint(e, await deep(x)); }); root.querySelectorAll('[data-still]').forEach(async e => { const x = byId.get(e.dataset.still); if (x) paint(e, await tone(x)); }); };
+const any = id => byId.get(id) || ahead.find(id), tint = (root = document) => { root.querySelectorAll('[data-c]').forEach(async e => { const x = any(e.dataset.c); if (x) paint(e, await deep(x)); }); root.querySelectorAll('[data-still]').forEach(async e => { const x = any(e.dataset.still); if (x) paint(e, await tone(x)); }); };
 // картинка в половину экрана и меньше: кадр, а если его нет — постер
 const scene = (x, size = 'medium') => { const p = x?.img ? esc(pic(x, 'b')) : ''; return still(x || {}, size) || p ? `<img src="${still(x, size) || p}" alt="" onerror="this.onerror=null;this.src='${p}'">` : ''; };
 // Кадр: сразу маленький, поверх проступает большой. Кадра нет — вместо него постер у правого края
@@ -71,14 +73,14 @@ const aspects = (x, list, set, act, open) => { const bad = list === MINUS, all =
 const cta = (t, act, v = '', cls = '') => `<button class="go ${cls}" data-act="${act}" data-v="${esc(v)}">${t}</button>`;
 
 // ——— экран «Подбор» ———
-function context() {
-  const c = parse(ui.text, cat); for (const m of ui.moods) for (const [k, v] of Object.entries(MOODS.find(a => a[0] === m)[1])) c.need[k] = v;
+function context(text = ui.text) {
+  const c = parse(text, cat); for (const m of ui.moods) for (const [k, v] of Object.entries(MOODS.find(a => a[0] === m)[1])) c.need[k] = v;
   for (const t of ui.types) c.types.add(t); if (ui.time !== 'any') c.time = ui.time; return c;
 }
 let cur = [], at = 0, all = 0, soon;
 function viewPick() {
   app.innerHTML = `<section class="stage" id="res"><div class="big" id="big"></div>
-    <div class="req"><form class="ask" data-form="ask"><input id="q" name="q" value="${esc(ui.text)}" autocomplete="off" enterkeyhint="search" placeholder="Чего хочется?" aria-label="Чего хочется"><button type="button" data-act="words" id="fb" aria-expanded="${!!ui.words}"></button></form>
+    <div class="req"><form class="ask" data-form="ask"><input id="q" name="q" value="${esc(ui.text)}" autocomplete="off" enterkeyhint="search" placeholder="Фильм, актёр, настроение" aria-label="Что ищем: настроение, название, режиссёр или актёр"><button type="button" data-act="words" id="fb" aria-expanded="${!!ui.words}"></button></form>
     <div class="words ${ui.words ? 'on' : ''}"><div class="ws" id="moods"></div><div class="ws" id="types"></div><div class="ws" id="times"></div><div class="ws" id="whos"></div></div></div>
     <div class="show" id="show" aria-live="polite"></div><div class="tabs3" id="tabs3"></div></section>`;
   new ResizeObserver(shade).observe($('#show')); drawFilters(); drawResults();
@@ -95,7 +97,18 @@ function drawFilters() {
 }
 async function drawResults(scroll) {
   const c = context(); if (c.like) { const id = c.like.id; if (!kins.has(id)) { await kin8(id); if (context().like?.id !== id) return; } c.near = kins.get(id).map(i => i.slice(1)); }
-  const ps = ui.who.map(P), ms = ui.who.map(i => M(i)), list = rank(cat, ms, ps, c, ui.hidden); cur = three(list, ms); at = 0; all = list.length; ui.got = c.got.join(', '); ui.named = ui.text.trim().length > 1 && !c.like ? byName(cat, ui.text, { soft: !ui.got, top: 3 }) : []; if (ui.got && ui.named.length) ui.named = ui.named.filter(x => [x.t, x.o].some(t => words(t).join(' ') === words(ui.text).join(' ')));
+  const same = x => [x.t, x.o].some(t => words(t).join(' ') === words(ui.text).join(' ')), hit = c.like ? {} : man(ui.text); ui.man = hit.who; ui.alt = hit.alt; if (ui.man) return drawMan(scroll);
+  const ps = ui.who.map(P), ms = ui.who.map(i => M(i)), list = rank(cat, ms, ps, c, ui.hidden); cur = three(list, ms); at = 0; all = list.length; ui.got = c.got.join(', '); ui.named = ui.text.trim().length > 1 && !c.like ? byName(cat, ui.text, { soft: !ui.got, top: 3 }) : []; if (ui.got && ui.named.length) ui.named = ui.named.filter(same); await present(scroll);
+}
+// имя в запросе: «Нолан», «комедии с Керри». Показываем лучшее для тебя из его работ, остальные слова работают как обычно
+const man = text => {
+  if (text.trim().length < 3 || !people.ready()) return {}; const w = words(text), full = w.join(' '), T = byName(cat, text, { soft: false, top: 30 }).filter(x => [x.t, x.o, ...(x.a || [])].some(t => { const n = words(t); return w.every(q => n.some(m => m === q || (q.length > 3 && m.startsWith(q)))); })), h = people.find(text, t => parse(t, []).got.length > 0, T.length > 0); if (!h) return {};
+  const title = T.some(x => [x.t, x.o].some(t => words(t).join(' ') === full)) || (!h.full && T.length && (h.all[0].i > 1500 || T.some(x => x.pop > 45))); return title ? { alt: h } : { who: h }; // «Гарри Поттер» — это фильм, а не Моника Поттер
+};
+async function drawMan(scroll) {
+  const h = ui.man, c = context(h.rest), ids = new Set(people.works(h.all[0])), ps = ui.who.map(P), ms = ui.who.map(i => M(i)), list = rank(cat, ms, ps, c, ui.hidden).filter(q => ids.has(q.x.id)); cur = three(list, ms); at = 0; all = list.length; ui.got = c.got.join(', '); ui.named = []; await present(scroll);
+}
+async function present(scroll) {
   const mine = cur; await Promise.race([Promise.all(cur.map(q => tone(q.x))), new Promise(r => setTimeout(r, 900))]); if (mine !== cur || !$('#show')) return;
   drawShow(); if (scroll) scrollTo({ top: 0, behavior: calm ? 'auto' : 'smooth' });
 }
@@ -114,10 +127,12 @@ function facts(x, ps, chances) {
   if (w.good.length) b('близко к', w.good.map(g => esc(g.t)).join(' <i>и</i> ')); if (w.up.length) b('за тебя', w.up.join(', ')); if (dc === 'ok') { const d = dt.replace(/^Озвучка есть: /, ''); b(d === dt ? 'язык' : 'озвучили', esc(d === dt ? dt.replace('Русская озвучка подтверждена', 'есть русская озвучка') : d)); }
   return `<p class="bill">${bill.join(' ')}</p>${start(x) ? `<p><b>Начало.</b> ${start(x)[1]}${x.gw ? ': ' + esc(x.gw[0].toLowerCase() + x.gw.slice(1)) : ''}.</p>` : ''}${lead(x) ? `<p><b>Герои.</b> ${lead(x)}.</p>` : ''}${w.risk.length ? `<p><b>Риск.</b> ${esc(w.risk.join(' '))}</p>` : ''}${dc === 'ok' ? '' : `<p><b>Озвучка.</b> ${esc(dt.replace(/^Озвучка почти/, 'Почти').replace(/^Озвучку проверь: не/, 'Не'))}. <a href="https://www.google.com/search?q=${encodeURIComponent(x.t + ' ' + (x.y || '') + ' русская озвучка')}" target="_blank" rel="noopener">Проверить</a></p>`}${x.film && !(x.lo > 1) ? '' : `<p>${x.film ? '' : esc(cap1(meta(x))) + '.'}${x.lo > 1 ? ' Тайтл редкий, знаю его только по описанию, поэтому прогноз грубее.' : ''}</p>`}`;
 }
+const manLine = h => `<p class="got"><b>${esc(h.all[0].name)}</b>${people.role(h.all[0]) ? ', ' + people.role(h.all[0]) : ''}${ui.got ? '. Ещё понял: ' + esc(ui.got) : ''}. <button class="txt" data-act="person" data-v="${h.all[0].i}">Все работы: ${h.all[0].n}</button>${h.all.slice(1, 3).map(p => ` <button class="txt" data-act="whoq" data-v="${p.i}">${esc(p.name)}</button>`).join('')}</p>`;
 const picking = () => { const e = $('#res'); e?.classList.toggle('fil', !!ui.words && cur.length > 0); e?.classList.toggle('dim', !!ui.words || (ui.text && ui.named?.length > 0) || !cur.length); }; // пока выбирают фильтры, описание не мешает: внизу видно, что нашлось
 async function drawShow() {
   picking();
-  const q = cur[at], box = $('#show'), pals = ui.who.filter(i => i !== ui.me).map(i => P(i).name), got = (pals.length ? `<p class="got duo"><b>Вместе: ты и ${esc(pals.join(', '))}.</b> <button class="txt" data-act="solo">Только для меня</button></p>` : '') + (ui.text ? (ui.named.length ? `<div class="named"><p>${ui.named.length > 1 ? 'Нашёл по названию:' : 'Вот он:'}</p><div class="nms">${ui.named.map(x => { const r = P().ratings[x.id]?.s; return `<button class="nm" data-act="title" data-v="${x.id}" data-still="${x.id}">${scene(x, 'small')}<span><b>${esc(noYear(x.t))}</b><small>${[x.y, kindName(x), r ? 'твоя оценка ' + r : watched(P(), x.id) ? 'ты смотрел' : ''].filter(Boolean).join(', ')}</small></span></button>`; }).join('')}</div></div>` : '') + `<p class="got">${ui.named.length && !ui.got ? 'А по твоему вкусу:' : ui.got ? 'Понял так: ' + esc(ui.got) : 'Не разобрал запрос, показываю по твоему вкусу. Попробуй словами: умное, без романтики, как «Наруто».'}</p>` : '');
+  const q = cur[at], box = $('#show'), pals = ui.who.filter(i => i !== ui.me).map(i => P(i).name), got = (pals.length ? `<p class="got duo"><b>Вместе: ты и ${esc(pals.join(', '))}.</b> <button class="txt" data-act="solo">Только для меня</button></p>` : '') + (ui.man ? manLine(ui.man) : ui.text ? (ui.named.length ? `<div class="named"><p>${ui.named.length > 1 ? 'Нашёл по названию:' : 'Вот он:'}${ui.alt ? ' ' + ui.alt.all.slice(0, 2).map(p => `<button class="txt" data-act="person" data-v="${p.i}">${esc(p.name)}</button>`).join(' ') : ''}</p><div class="nms">${ui.named.map(x => { const r = P().ratings[x.id]?.s; return `<button class="nm" data-act="title" data-v="${x.id}" data-still="${x.id}">${scene(x, 'small')}<span><b>${esc(noYear(x.t))}</b><small>${[x.y, kindName(x), r ? 'твоя оценка ' + mark(r) : watched(P(), x.id) ? 'ты смотрел' : ''].filter(Boolean).join(', ')}</small></span></button>`; }).join('')}</div></div>` : '') + `<p class="got">${ui.named.length && !ui.got ? 'А по твоему вкусу:' : ui.got ? 'Понял так: ' + esc(ui.got) : 'Не разобрал запрос, показываю по твоему вкусу. Попробуй словами: умное, без романтики, как «Наруто».'}</p>` : '');
+  if (!q && ui.man) { box.innerHTML = `${got}<h1 class="lock" id="lock">Нового нет</h1><p class="pt">${ui.got ? 'Под такие условия у этого человека ничего не нашлось.' : 'Остальное ты уже видел или это продолжения. Весь список по кнопке выше.'}</p>`; $('#big').innerHTML = ''; $('#tabs3').innerHTML = ''; paint(document.body, { f: '#111', i: '#fff', p: '#fff' }); return lockup(); }
   if (!q) { box.innerHTML = `${got}<h1 class="lock" id="lock">Пусто</h1><p class="pt">Под такой запрос ничего нет${ui.hidden.size ? ', либо всё уже показал' : ''}.</p><div class="acts">${cta('Сбросить условия', 'reset')}</div>`; $('#big').innerHTML = ''; $('#tabs3').innerHTML = ''; paint(document.body, { f: '#111', i: '#fff', p: '#fff' }); return lockup(); }
   const x = q.x, ps = ui.who.map(P), w = why(x, M(ui.who[0]), byId), long = x.t.length > 34 && x.t.includes(': '), main = long ? x.t.slice(0, x.t.indexOf(': ')) : noYear(x.t), c = await tone(x); if (q !== cur[at] || !$('#show')) return;
   paint(document.body, c); $('#res').style.setProperty('--k', c.k); $('meta[name="theme-color"]').content = c.f;
@@ -158,7 +173,7 @@ const joint = ps => ps.length > 1 ? .7 * Math.min(...ps) + .3 * ps.reduce((a, b)
 const ctx = asked => { const ms = ui.who.map(i => M(i)), ps = ui.who.map(P); ms.forEach(m => m.warm(cat)); const st = stories(cat, ps); return { told: x => st.has(x.fam), ban: x => banned(x, ps, asked), now: new Date().getFullYear(), p: x => joint(ms.map(m => m.predict(x).p)), sd: x => ms[0].predict(x).sd, seen: x => ps.some(p => watched(p, x.id)), watch: x => ps.some(p => p.watch[x.id]), skip: x => ps.some(p => p.skip[x.id] && p.skip[x.id].why !== 'seen'), mine: x => P().ratings[x.id]?.s || null }; };
 function viewCat() {
   ui.so = null;
-  app.innerHTML = `<section class="page cat"><form class="ask find" data-form="cat"><input id="cq" value="${esc(ui.cat.q)}" autocomplete="off" enterkeyhint="search" placeholder="Найти по названию" aria-label="Поиск по названию"></form>
+  app.innerHTML = `<section class="page cat"><form class="ask find" data-form="cat"><input id="cq" value="${esc(ui.cat.q)}" autocomplete="off" enterkeyhint="search" placeholder="Название, режиссёр или актёр" aria-label="Поиск по названию, режиссёру или актёру"></form>
     <div class="ws secs" id="secs"></div><div class="ctls" id="ctls"></div><div class="spick" id="spick" hidden></div><div class="filters" id="filters" hidden></div><div class="foundbar" id="fbar"></div><div class="shelf" id="wall"></div><div id="end"></div></section>`;
   drawCat(true); new IntersectionObserver(e => { if (e.some(q => q.isIntersecting)) moreCat(); }, { rootMargin: '900px' }).observe($('#end'));
 }
@@ -171,7 +186,9 @@ function drawPick() {
 const NOUN = { film: ['фильм', 'фильма', 'фильмов'], anime: ['аниме', 'аниме', 'аниме'], series: ['сериал', 'сериала', 'сериалов'], toon: ['мультфильм', 'мультфильма', 'мультфильмов'], '': ['вариант', 'варианта', 'вариантов'] };
 const MINE = { new: n => n % 10 === 1 && n % 100 !== 11 ? ', который ты не смотрел' : ', которые ты не смотрел', seen: () => ' из просмотренного', more: () => ' из продолжений виденного', watch: () => ' — смотришь сейчас', skip: () => ' из отложенного' };
 function drawCat(controls) {
-  const st = ui.cat, c = ctx(new Set(Object.keys(st.on.type || {}))); found = query(cat, st, c); const wide = !!st.q.trim(); shown = 0; ls.set('cat2', { on: st.on, sort: st.sort });
+  const st = ui.cat, c = ctx(new Set(Object.keys(st.on.type || {}))); const { who, alt } = man(st.q);
+  if (who) { const ids = new Set(people.works(who.all[0])), l = query(cat.filter(x => ids.has(x.id)), { ...st, q: '', on: { ...st.on, mine: {} } }, { ...c, ban: null }); found = [...l.filter(x => !c.seen(x)), ...l.filter(c.seen)]; } else found = query(cat, st, c);
+  const wide = !!st.q.trim(); shown = 0; ls.set('cat2', { on: st.on, sort: st.sort });
   const ty = Object.entries(st.on.type || {}).filter(e => e[1]), type = ty.length === 1 && ty[0][1] > 0 ? ty[0][0] : '', mine = Object.keys(st.on.mine || {}).find(k => st.on.mine[k] > 0), n = count({ ...st.on, type: {}, mine: {} }), num = k => k.toLocaleString('ru');
   if (controls) {
     $('#secs').innerHTML = [['', 'Всё'], ...GROUPS[0].o].map(o => chip(o[1], type === o[0], 'sec', o[0])).join('');
@@ -182,13 +199,21 @@ function drawCat(controls) {
   }
   if ($('#cshow')) $('#cshow').textContent = found.length ? 'Показать ' + num(found.length) : 'Ничего нет';
   const on = GROUPS.flatMap(g => g.id === 'type' || g.id === 'mine' ? [] : g.o.filter(o => st.on[g.id]?.[o[0]]).map(o => `<button class="tag" data-act="cfx" data-v="${g.id}|${o[0]}" aria-label="Убрать условие ${esc(o[1])}">${st.on[g.id][o[0]] < 0 ? 'без: ' : ''}${o[1].toLowerCase()} ×</button>`)).join(''), w = NOUN[type], k = found.length;
-  $('#fbar').innerHTML = wide ? k ? `<p><b>${num(k)}</b> по названию, во всей базе</p>` : '' : `<p><b>${num(k)}</b> ${pl(k, ...w).replace(/^\d+ /, '')}${mine ? MINE[mine](k) : ''}</p>${on}${k > 1 ? '<button class="txt" data-act="lucky">Выбери за меня</button>' : ''}${n || st.sort.length > 1 || mine !== 'new' ? '<button class="txt" data-act="creset">Сбросить</button>' : ''}`;
-  $('#wall').innerHTML = found.length ? '' : `<p class="none">${st.q.trim() ? 'Такого названия в базе нет. Его можно добавить на экране «Оценки».' : 'Под такое сочетание ничего нет. Убери одно из условий.'}</p>`; moreCat();
+  $('#fbar').innerHTML = who ? `<p><b class="nmb">${esc(who.all[0].name)}</b> ${[people.role(who.all[0]), pl(k, 'работа', 'работы', 'работ')].filter(Boolean).join(', ')}</p>${who.all.slice(1, 4).map(p => `<button class="txt" data-act="catq" data-v="${p.i}">${esc(p.name)}</button>`).join('')}` : wide ? k ? `<p><b>${num(k)}</b> по названию, во всей базе</p>${(alt?.all || []).slice(0, 2).map(p => `<button class="txt" data-act="person" data-v="${p.i}">${esc(p.name)}</button>`).join('')}` : '' : `<p><b>${num(k)}</b> ${pl(k, ...w).replace(/^\d+ /, '')}${mine ? MINE[mine](k) : ''}</p>${on}${k > 1 ? '<button class="txt" data-act="lucky">Выбери за меня</button>' : ''}${n || st.sort.length > 1 || mine !== 'new' ? '<button class="txt" data-act="creset">Сбросить</button>' : ''}`;
+  $('#wall').innerHTML = found.length ? '' : `<p class="none">${st.q.trim() ? 'Ни названия, ни человека с таким именем в базе нет. Фильм или сериал можно добавить на экране «Оценки».' : 'Под такое сочетание ничего нет. Убери одно из условий.'}</p>`; moreCat();
 }
 function moreCat() {
   const w = $('#wall'); if (!w || shown >= found.length) return; const c = ctx(), part = found.slice(shown, shown += 48), t = document.createElement('template');
-  t.innerHTML = part.map(x => { const l = c.mine(x) ? 'твоя оценка' : c.seen(x) ? 'ты смотрел' : label(ui.cat, x, c); return `<button class="tile" data-act="title" data-v="${x.id}" data-c="${x.id}">${poster(x)}<span class="tx"><b>${c.mine(x) || pct(c.p(x)) + '<i>%</i>'}</b><span>${esc(x.t)}<small>${esc([x.y, brief(x).split(',')[0], l].filter(Boolean).join(', '))}</small></span></span></button>`; }).join(''); tint(t.content); w.append(t.content);
+  t.innerHTML = part.map(x => won(x, c, label(ui.cat, x, c))).join(''); tint(t.content); w.append(t.content);
 }
+function won(x, c, more = '') { const l = c.mine(x) ? 'твоя оценка' : c.seen(x) ? 'ты смотрел' : more; return `<button class="tile" data-act="title" data-v="${x.id}" data-c="${x.id}">${poster(x)}<span class="tx"><b>${mark(c.mine(x)) || pct(c.p(x)) + '<i>%</i>'}</b><span>${esc(x.t)}<small>${esc([x.y, brief(x).split(',')[0], l].filter(Boolean).join(', '))}</small></span></span></button>`; }
+// все работы человека: сначала то, что ты не видел, и что скорее зайдёт
+function openPerson(p) {
+  const c = ctx(), back = behind(); open = '@' + p.i; ed = null; const L = [['dir', 'Режиссёр'], ['own', 'Автор'], ['cast', 'Роли']].map(([k, t]) => [t, people.works(p, k).filter(i => byId.has(i) && !(k === 'own' && people.works(p, 'dir').includes(i))).map(i => byId.get(i)).sort((a, b) => c.seen(a) - c.seen(b) || (c.seen(a) ? (c.mine(b) || 0) - (c.mine(a) || 0) : c.p(b) - c.p(a)))]).filter(a => a[1].length);
+  sheet.innerHTML = `<div class="sh man"><div class="hd">${back}<button class="x" data-act="close">Закрыть</button></div><h2>${esc(p.name)}</h2>${L.map(([t, l]) => `<section class="blk"><h3>${t}: ${l.length}</h3><div class="shelf">${l.map(x => won(x, c)).join('')}</div></section>`).join('')}</div>`; tint(sheet); if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0;
+}
+const behind = () => { const b = trail.at(-1); return !b ? '' : `<button class="txt" data-act="back">${b[0] === '@' ? 'Назад: ' + esc(people.byI(+b.slice(1)).name) : 'Назад к ' + qt(byId.get(b).t)}</button>`; };
+const step2 = id => { if (sheet.open && open && open !== id) trail.push(open); else if (!sheet.open) trail = []; };
 // С чего начинать историю: идём по предыдущим частям до самой первой
 const first = x => { for (let i = 0; i < 40 && byId.has(x.pre); i++) x = byId.get(x.pre); return x; };
 const INFO = new Map(), info = id => { if (!INFO.has(id)) { const j = api('/api/more/' + id); INFO.set(id, j); j.then(d => { if (d.err.length) INFO.delete(id); }, () => INFO.delete(id)); } return INFO.get(id); };
@@ -202,13 +227,13 @@ const alike = async x => { const c = ctx(new Set([kind(x)])), ok = y => y && y.i
   return (l.length > 3 ? l : cat.filter(y => ok(y) && kind(y) === kind(x)).map(y => [y, 1.6 * sameTaste(x, y) + (g.size ? 1.8 * (y.g || []).filter(q => g.has(q)).length / Math.max(g.size, (y.g || []).length) : 0) + .004 * (y.pop ?? 0)]).sort((a, b) => b[1] - a[1]).map(a => [a[0], ''])).slice(0, 6); };
 function openTitle(id) {
   const x = byId.get(id), c = ctx(), ps = ui.who.map(P), r = P().ratings[id], seen = watched(P(), id), kin = x.fam && Object.entries(P().ratings).map(([i, q]) => ({ id: i, s: q.s, t: byId.get(i)?.t, f: byId.get(i)?.fam })).find(q => q.f === x.fam && q.s && q.id !== id), head = first(x), L = parts(x); ed = null; open = id;
-  const back = trail.length && byId.get(trail.at(-1));
-  sheet.innerHTML = `<div class="sh film" data-still="${x.id}"><div class="hero" id="hero"><div class="hd">${back ? `<button class="txt" data-act="back">Назад к ${qt(back.t)}</button>` : ''}<button class="x" data-act="close">Закрыть</button></div><div><h2>${esc(noYear(x.t))}</h2>${gist(x)}</div></div><div class="shb"><p class="pt">${esc(x.p || x.d)}</p>${x.rec ? '<p>Это нарезка сериала, лучше смотреть сам сериал.</p>' : ''}${!seen && kin ? `<p>Это та же история, что ${qt(kin.t)}, у тебя ${kin.s}. Если уже смотрел, отметь.</p>` : x.pre === 'нет' ? '<p>Это продолжение, начала истории в базе нет.</p>' : ''}${!kin && head !== x ? `<p>Это продолжение, начинать с <button class="txt" data-act="title" data-v="${head.id}">${qt(head.t)}</button></p>` : ''}${r?.s ? two(r.s, 'твоя оценка', x) : seen ? two('✓', 'смотрел, без оценки', x) : two(pct(c.p(x)) + '%', ps.length > 2 ? 'зайдёт всем' : ps.length > 1 ? 'зайдёт обоим' : 'зайдёт тебе', x)}
+  const back = behind();
+  sheet.innerHTML = `<div class="sh film" data-still="${x.id}"><div class="hero" id="hero"><div class="hd">${back}<button class="x" data-act="close">Закрыть</button></div><div><h2>${esc(noYear(x.t))}</h2>${gist(x)}</div></div><div class="shb"><p class="pt">${esc(x.p || x.d)}</p>${x.rec ? '<p>Это нарезка сериала, лучше смотреть сам сериал.</p>' : ''}${!seen && kin ? `<p>Это та же история, что ${qt(kin.t)}, у тебя ${mark(kin.s)}. Если уже смотрел, отметь.</p>` : x.pre === 'нет' ? '<p>Это продолжение, начала истории в базе нет.</p>' : ''}${!kin && head !== x ? `<p>Это продолжение, начинать с <button class="txt" data-act="title" data-v="${head.id}">${qt(head.t)}</button></p>` : ''}${r?.s ? two(mark(r.s), 'твоя оценка', x) : seen ? two('✓', 'смотрел, без оценки', x) : two(pct(c.p(x)) + '%', ps.length > 2 ? 'зайдёт всем' : ps.length > 1 ? 'зайдёт обоим' : 'зайдёт тебе', x)}
     <div class="acts">${r?.s ? cta('Изменить оценку', 'rate', id) : seen ? `${cta('Поставить оценку', 'rate', id)}<button class="txt" data-act="unseen" data-v="${id}">Не смотрел</button>` : `${cta('Буду смотреть', 'watch', id)}${cta('Уже смотрел', 'seen', id, 'alt')}<button class="txt" data-act="skip" data-v="${id}|no">Не моё</button>`}${mates.button(id)}</div><div id="adv" class="adv" hidden></div>${mates.extra(id)}
     <div id="mTop" class="mblk">${card.waiting}</div>
     <section class="blk det"><h3>Почему тебе</h3>${facts(x, ps, ps.map((_, i) => M(ui.who[i]).predict(x).p))}</section>
     <div id="mCast" class="mblk"></div>
-    ${L.length > 1 ? `<section class="blk"><h3>Вся история по порядку</h3><ol class="parts">${L.map((y, i) => `<li ${i > 5 && y !== x ? 'hidden' : ''} ${y === x ? 'aria-current="true"' : ''}><button data-act="title" data-v="${y.id}">${esc(y.t)}</button><small>${[y.y, kindName(y), P().ratings[y.id]?.s ? 'твоя ' + P().ratings[y.id].s : watched(P(), y.id) ? 'смотрел' : ''].filter(Boolean).join(', ')}</small></li>`).join('')}</ol>${L.length > 6 ? '<button class="txt" data-act="allparts">Все части: ' + L.length + '</button>' : ''}</section>` : ''}
+    ${L.length > 1 ? `<section class="blk"><h3>Вся история по порядку</h3><ol class="parts">${L.map((y, i) => `<li ${i > 5 && y !== x ? 'hidden' : ''} ${y === x ? 'aria-current="true"' : ''}><button data-act="title" data-v="${y.id}">${esc(y.t)}</button><small>${[y.y, kindName(y), P().ratings[y.id]?.s ? 'твоя ' + mark(P().ratings[y.id].s) : watched(P(), y.id) ? 'смотрел' : ''].filter(Boolean).join(', ')}</small></li>`).join('')}</ol>${L.length > 6 ? '<button class="txt" data-act="allparts">Все части: ' + L.length + '</button>' : ''}</section>` : ''}
     <section class="blk"><h3>Похожее</h3><div class="shelf six" id="mLike"></div></section></div></div>`;
   $('#hero').prepend(frame(x)); tone(x).then(c => { if (open === x.id) $('#hero')?.style.setProperty('--k', c.k); }); tint(sheet); if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; fill(x); alike(x).then(l => { const e = $('#mLike'); if (open !== x.id || !e) return; e.innerHTML = l.map(([y, why]) => tile(y, P().ratings[y.id], 'title', y.id, why)).join(''); tint(e); });
 }
@@ -237,7 +262,7 @@ function drawDeck(fresh) {
   else if (q.kind === 'pair') d.innerHTML = `<h2>Что включил бы раньше?</h2><div class="pans">${[[1, q.a], [-1, q.b]].map(([v, x]) => pan(v, x, esc(x.t), esc(x.p || meta(x)))).join('')}</div><div class="df"><button class="txt" data-act="ans" data-v="0">Одинаково</button><button class="txt" data-act="ans" data-v="none">Ничего из этого</button>${foot}</div>`;
   else { const x = q.x, seen = q.kind === 'seen', off = !seen && Math.abs(q.y - q.m) > .9, hi = q.y >= 7, L = (id, t) => `<div class="ws" id="${id}">${aspects(x, t, new Set(), 'dchip')}</div>`; d.dataset.c = x.id;
     d.innerHTML = `<div class="one">${poster(x, '', true)}<div>${seen ? `<h2>Смотрел ${qt(x.t)}?</h2><p>${esc(x.p || meta(x))}</p><div class="verd">${[[10, 'Огонь'], [8, 'Зашло'], [6, 'Так себе'], [4, 'Не зашло'], [0, 'Не видел']].map(a => `<button data-act="ans" data-v="${a[0]}">${a[1]}</button>`).join('')}</div>`
-      : `<h2>${qt(x.t)} — ${q.y}. ${hi ? 'Что зацепило?' : 'Что не так?'}</h2><p>${off ? `По остальным оценкам я ждал ${q.m.toFixed(1).replace('.', ',')}, то есть ${q.y > q.m ? 'недооценил' : 'переоценил'}. Подскажи, в чём дело.` : 'Одного-двух пунктов хватит.'}</p>${L('dp', hi ? PLUS : MINUS)}<button class="txt" data-act="reveal">${hi ? 'А что не понравилось?' : 'Что всё-таки понравилось?'}</button>${L('dm', hi ? MINUS : PLUS).replace('class="ws"', 'class="ws" hidden')}${cta('Готово', 'ans', 'detail')}`}</div></div><div class="df">${foot}</div>`; }
+      : `<h2>${qt(x.t)} — ${mark(q.y)}. ${hi ? 'Что зацепило?' : 'Что не так?'}</h2><p>${off ? `По остальным оценкам я ждал ${q.m.toFixed(1).replace('.', ',')}, то есть ${q.y > q.m ? 'недооценил' : 'переоценил'}. Подскажи, в чём дело.` : 'Одного-двух пунктов хватит.'}</p>${L('dp', hi ? PLUS : MINUS)}<button class="txt" data-act="reveal">${hi ? 'А что не понравилось?' : 'Что всё-таки понравилось?'}</button>${L('dm', hi ? MINUS : PLUS).replace('class="ws"', 'class="ws" hidden')}${cta('Готово', 'ans', 'detail')}`}</div></div><div class="df">${foot}</div>`; }
   tint(d.parentElement);
 }
 function verdict(you) {
@@ -254,7 +279,7 @@ function drawAcc() {
   const j = Object.entries(p.ratings).filter(([id, r]) => r.pred && byId.has(id)).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 8);
   $('#acc').innerHTML = `<h2>Насколько я тебя знаю</h2>${l.length ? `<p class="mae">±${mae.toFixed(1).replace('.', ',')}<small>балла — средний промах, когда я прячу твою оценку и угадываю её по остальным</small></p>` : '<p>Нужно хотя бы пять оценок, тогда смогу себя проверить.</p>'}
     <ul class="nums"><li><b>${m.n}</b> ${pl(m.n, 'оценка', 'оценки', 'оценок').replace(/^\d+ /, '')}</li><li><b>${det}</b> с деталями</li><li><b>${Object.keys(p.pairs).length}</b> ${pl(Object.keys(p.pairs).length, 'ответ', 'ответа', 'ответов').replace(/^\d+ /, '')}</li></ul>
-    <h3>Прогнозы и жизнь</h3>${c.n ? `<p>Угадал «зайдёт или нет» ${c.hit} из ${c.n}.${Math.abs(c.bias) > .25 ? ` Я ${c.bias > 0 ? 'занижал' : 'завышал'} и уже поправился.` : ''}</p><ul class="log">${j.map(([id, r]) => `<li><span>${esc(byId.get(id).t)}</span><em>ждал ${r.pred.m.toFixed(1).replace('.', ',')}</em><b class="${Math.abs(r.s - r.pred.m) < 1.2 ? 'ok' : 'miss'}">${r.s}</b></li>`).join('')}</ul>` : '<p>Здесь появится, что я обещал и что ты поставил на деле. Каждый промах поправляет следующие прогнозы.</p>'}`;
+    <h3>Прогнозы и жизнь</h3>${c.n ? `<p>Угадал «зайдёт или нет» ${c.hit} из ${c.n}.${Math.abs(c.bias) > .25 ? ` Я ${c.bias > 0 ? 'занижал' : 'завышал'} и уже поправился.` : ''}</p><ul class="log">${j.map(([id, r]) => `<li><span>${esc(byId.get(id).t)}</span><em>ждал ${r.pred.m.toFixed(1).replace('.', ',')}</em><b class="${Math.abs(r.s - r.pred.m) < 1.2 ? 'ok' : 'miss'}">${mark(r.s)}</b></li>`).join('')}</ul>` : '<p>Здесь появится, что я обещал и что ты поставил на деле. Каждый промах поправляет следующие прогнозы.</p>'}`;
 }
 
 // ——— экран «Оценки» ———
@@ -265,7 +290,7 @@ function viewRated() {
     <div class="ws tabs">${[['all', 'Все'], ['film', 'Фильмы'], ['anime', 'Аниме'], ['series', 'Сериалы'], ['toon', 'Мультфильмы'], ...(bare().length ? [['bare', 'Без оценки']] : [])].map(t => chip(t[1], ui.list === t[0], 'tab', t[0])).join('')}</div><button class="txt mark" data-act="grid">Отметить сразу много</button><div class="shelf" id="shelf"></div></section>`;
   tint(app); drawShelf(); drawFound();
 }
-function tile(x, r, act = 'rate', v = x.id, why = '') { return `<button class="tile" data-act="${act}" data-v="${esc(v)}" data-c="${x.id}">${poster(x)}<span class="tx">${r?.s ? `<b>${r.s}</b>` : ''}<span>${esc(x.t)}<small>${why ? why + (x.y ? ', ' + x.y : '') : r ? (r.plus?.length || r.minus?.length ? esc([...(r.plus || []).map(a => '+ ' + (topicOf(a) || a)), ...(r.minus || []).map(a => '− ' + (topicOf(a) || a))].slice(0, 3).join(', ')) : r.est ? 'балл примерный, поправь' : '') : esc([x.k === 'anime' ? 'аниме' : x.film ? 'фильм' : 'сериал', x.y].filter(Boolean).join(', '))}</small></span></span></button>`; }
+function tile(x, r, act = 'rate', v = x.id, why = '') { return `<button class="tile" data-act="${act}" data-v="${esc(v)}" data-c="${x.id}">${poster(x)}<span class="tx">${r?.s ? `<b>${mark(r.s)}</b>` : ''}<span>${esc(x.t)}<small>${why ? why + (x.y ? ', ' + x.y : '') : r ? (r.plus?.length || r.minus?.length ? esc([...(r.plus || []).map(a => '+ ' + (topicOf(a) || a)), ...(r.minus || []).map(a => '− ' + (topicOf(a) || a))].slice(0, 3).join(', ')) : r.est ? 'балл примерный, поправь' : '') : esc([x.k === 'anime' ? 'аниме' : x.film ? 'фильм' : 'сериал', x.y].filter(Boolean).join(', '))}</small></span></span></button>`; }
 function drawShelf() {
   const p = P(), L = Object.entries(p.ratings).map(([id, r]) => [byId.get(id), r]).filter(([x, r]) => x && (ui.list === 'all' || (ui.list === 'raw' ? !(r.plus?.length || r.minus?.length) : kind(x) === ui.list))).sort((a, b) => (b[1].at || 0) - (a[1].at || 0) || b[1].s - a[1].s);
   if (ui.list === 'bare') { $('#shelf').innerHTML = bare().map(i => tile(byId.get(i))).join(''); return tint($('#shelf')); }
@@ -274,18 +299,20 @@ function drawShelf() {
 let far = null;
 function drawFound() {
   const box = $('#found'), q = ui.find.trim().toLowerCase().replace(/ё/g, 'е'); if (q.length < 2) { box.innerHTML = ''; return; }
-  const loc = byName(cat, q, { top: 12 });
+  const by = man(q).who, loc = by ? people.works(by.all[0]).map(i => byId.get(i)).filter(Boolean).sort((a, b) => !!P().ratings[a.id] - !!P().ratings[b.id] || b.pop - a.pop).slice(0, 36) : byName(cat, q, { top: 12 });
   const web = far?.q === ui.find.trim() ? far.items.filter(x => !byId.has(x.id)) : null;
-  box.innerHTML = `${loc.length ? `<div class="shelf">${loc.map(x => tile(x, P().ratings[x.id])).join('')}</div>` : `<p>В базе такого нет.</p>`}${web ? (web.length ? `<h3>Нашёл в сети</h3><div class="shelf">${web.map((x, i) => tile(x, null, 'addweb', i)).join('')}</div>` : `<p>${far.errors.length ? 'Поиск в сети не ответил, попробуй ещё раз.' : 'И в сети не нашёл. Проверь название.'}</p>`) + (far.errors.length && web.length ? '<p class="sub">Один из источников не ответил, список может быть неполным.</p>' : '') : `<button class="go" data-act="far">Искать в сети</button>`}`; tint(box);
+  box.innerHTML = `${by ? `<p><b>${esc(by.all[0].name)}</b>, ${people.role(by.all[0])}. Отметь, что видел.</p>` : ''}${loc.length ? `<div class="shelf">${loc.map(x => tile(x, P().ratings[x.id])).join('')}</div>` : `<p>В базе такого нет.</p>`}${web ? (web.length ? `<h3>Нашёл в сети</h3><div class="shelf">${web.map((x, i) => tile(x, null, 'addweb', i)).join('')}</div>` : `<p>${far.errors.length ? 'Поиск в сети не ответил, попробуй ещё раз.' : 'И в сети не нашёл. Проверь название.'}</p>`) + (far.errors.length && web.length ? '<p class="sub">Один из источников не ответил, список может быть неполным.</p>' : '') : `<button class="go" data-act="far">Искать в сети</button>`}`; tint(box);
 }
 
 // ——— окно оценки ———
 let ed = null;
 function openRate(id) { const x = byId.get(id), r = P().ratings[id] || {}; ed = { x, s: r.s || 0, plus: new Set(r.plus), minus: new Set(r.minus), drop: r.drop || 0, was: !!r.s, old: r }; drawRate(); if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; }
+// балл целиком в один тап, десятые рядом для тех, кому семёрки мало
+const whole = () => Math.floor(ed.s + .001), tenth = () => Math.round((ed.s - whole()) * 10);
 const CAP = ['', 'мимо', 'мимо', 'плохо', 'не зашло', 'слабо', 'так себе', 'нормально', 'зашло', 'очень зашло', 'шедевр'];
 function drawRate() {
   const { x } = ed; sheet.innerHTML = `<div class="sh split" data-c="${x.id}">${poster(x, '', true)}<div class="shb"><button class="x" data-act="close">Закрыть</button><h2>${esc(x.t)}</h2>
-    <div class="stars" role="group" aria-label="Оценка">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<button data-act="score" data-v="${n}" aria-pressed="${ed.s === n}">${n}</button>`).join('')}</div><p class="cap">${ed.s ? CAP[ed.s] : 'Насколько зашло?'}</p>
+    <div class="stars" role="group" aria-label="Оценка">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<button data-act="score" data-v="${n}" aria-pressed="${whole() === n}">${n}</button>`).join('')}</div>${ed.s && ed.s < 10 ? `<div class="tenths" role="group" aria-label="Точнее, до десятых">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-act="tenth" data-v="${n}" aria-pressed="${tenth() === n}">${whole()},${n}</button>`).join('')}</div>` : ''}<p class="cap">${ed.s ? `<b>${mark(ed.s)}</b> ${CAP[whole()]}` : 'Насколько зашло?'}</p>
     ${ed.s ? (() => { const hi = ed.s >= 7, A = ['Что понравилось', PLUS, ed.plus, 'plus'], B = ['Что не понравилось', MINUS, ed.minus, 'minus'], [f, g] = hi ? [A, B] : [B, A], L = q => `<div class="ws">${aspects(x, q[1], q[2], q[3], ed.open?.has(q[3]))}</div>`;
       return `<h3>${f[0]}</h3>${L(f)}${g[2].size || ed.more ? `<h3>${g[0]}</h3>${L(g)}` : `<button class="txt" data-act="moreasp">${g[0]}?</button>`}${x.film || (hi && !ed.drop) ? '' : `<label class="drop">Бросил на серии <input type="number" id="drop" min="1" max="999" inputmode="numeric" value="${ed.drop || ''}"></label>`}`; })() : ''}
     <div class="acts">${ed.s ? cta('Сохранить', 'saverate') : ''}${!ed.was && P().skip[x.id]?.why === 'seen' ? `${ed.s ? '' : '<button class="txt" data-act="close">Оставить без оценки</button>'}<button class="txt" data-act="unseen" data-v="${x.id}">На самом деле не смотрел</button>` : ''}${ed.was ? `<button class="txt" data-act="unrate" data-v="${x.id}">Убрать оценку</button>` : ''}</div></div></div>`; tint(sheet);
@@ -295,7 +322,7 @@ async function saveRate() {
   const { x, old } = ed, pr = old.pred || (old.s ? null : (w => w ? { m: w.m, p: w.p } : (q => ({ m: +q.m.toFixed(2), p: +q.p.toFixed(3) }))(M().predict(x)))(P().watch[x.id]));
   const r = { s: ed.s, at: Date.now() }; if (ed.plus.size) r.plus = [...ed.plus]; if (ed.minus.size) r.minus = [...ed.minus]; if (ed.drop) r.drop = ed.drop; if (pr) r.pred = pr;
   ed.seen = false; const d = await save([{ c: 'ratings', k: x.id, v: r }, { c: 'watch', k: x.id, v: null }, ...(P().skip[x.id]?.why === 'seen' ? [{ c: 'skip', k: x.id, v: null }] : [])]); sheet.close();
-  toast((pr && !old.s ? `Ждал ${pr.m.toFixed(1).replace('.', ',')}, ты поставил ${ed.s}. ` : 'Сохранил. ') + (d ? 'Сдвинулось: ' + d : '')); ui.delta = d; render(true);
+  toast((pr && !old.s ? `Ждал ${pr.m.toFixed(1).replace('.', ',')}, ты поставил ${mark(ed.s)}. ` : 'Сохранил. ') + (d ? 'Сдвинулось: ' + d : '')); ui.delta = d; render(true);
 }
 // новый тайтл из сети: признаки прикидываем по жанрам, человек уточняет словами
 function openAdd(x) {
@@ -316,7 +343,8 @@ const top3 = () => { const c = { need: {}, types: new Set(), kor: false, like: n
 const greet = meet({ sheet, P, M, save, cat: () => cat, byId: () => byId, known: () => known, poster, scene, esc, qt, cta, chip, aspects, meta, tint, toast, say: () => verdict(true), top: top3, pct, done: () => { ui.q = null; ui.delta = ''; if (view() === 'pick') render(); else location.hash = 'pick'; } });
 
 // ——— маршруты и действия ———
-const NAV = [['pick', 'Подбор'], ['cat', 'Каталог'], ['taste', 'Вкус'], ['rated', 'Оценки']];
+const ahead = premieres({ app, sheet, P, M, byId: () => byId, cat: () => cat, esc, qt, cta, chip, poster, scene, frame, gist, tint, tone, toast, save, pl, live: () => view() === 'soon' });
+const NAV = [['pick', 'Подбор'], ['cat', 'Каталог'], ['soon', 'Скоро'], ['taste', 'Вкус'], ['rated', 'Оценки']];
 const view = () => { const h = location.hash.slice(1); return h === 'me' || NAV.some(n => n[0] === h) ? h : /^u=\w+$/.test(h) ? 'u' : 'pick'; };
 const mates = club({ app, sheet, P, M, byId: () => byId, cat: () => cat, esc, qt, chip, cta, poster, tile, tint, toast, pct, pl, kind, render: k => render(k), own: id => own.some(x => x.id === id), open: id => { trail = []; openTitle(id); }, hello: () => greet.open(),
   dress: async x => { const v = location.hash; if (!x) return; const c = await tone(x); if (location.hash === v && ['me', 'u'].includes(view())) paint(document.body, c); }, // страница в цвет любимого
@@ -330,13 +358,13 @@ cloud.connect({ prof: id => S.profiles[id], me: () => S.profiles[ui.me], has: id
     const s = await api('/api/state'); setState(s); if (quiet()) render(true); },
   changed: () => { for (const k of models.keys()) if (k.startsWith('u:')) models.delete(k); const was = ui.who.join(); crew(); face(); if (ui.who.join() !== was) { ls.set('who', ui.who); if (['pick', 'cat'].includes(view()) && quiet()) render(true); } if (['me', 'u'].includes(view()) && !sheet.open && (cloud.my.state !== 'out' || !app.contains(document.activeElement) || !document.activeElement.matches('input'))) render(true); } });
 const quiet = () => !sheet.open && !document.activeElement?.matches('input');
-const face = () => { const n = mates.badge(), e = $('#me'); e.innerHTML = `<span>${esc(P()?.name || (cloud.ON ? 'Войти' : ''))}</span>${n ? `<i aria-label="Новых советов: ${n}">${n}</i>` : ''}`; e.toggleAttribute('data-on', view() === 'me' || view() === 'u'); };
+const face = () => { const n = mates.badge(), e = $('#me'); e.innerHTML = `<span${P() ? ` data-s="Я"` : ''}>${esc(P()?.name || (cloud.ON ? 'Войти' : ''))}</span>${n ? `<i aria-label="Новых советов: ${n}">${n}</i>` : ''}`; e.toggleAttribute('data-on', view() === 'me' || view() === 'u'); };
 function render(keep) {
   const y = scrollY, v = view(), w = waiting().length; $('#nav').innerHTML = NAV.map(n => `<a href="#${n[0]}" ${n[0] === v ? 'aria-current="page"' : ''}>${n[1]}${n[0] === 'rated' && w ? `<sup aria-label="ждут оценки: ${w}">${w}</sup>` : ''}</a>`).join('');
   face(); document.body.dataset.v = v; if (v !== 'pick') ['f', 'i', 'p'].forEach(k => document.body.style.removeProperty('--' + k));
   if (v === 'me') { mates.view(); return keep ? scrollTo(0, y) : scrollTo(0, 0); }
   if (!ui.me) { app.innerHTML = `<section class="page hi"><h1>Кто смотрит?</h1><p>Назовись и ответь на несколько вопросов. Это пара минут, зато дальше советы будут под тебя.</p><form class="newp" data-form="newp"><input name="name" maxlength="24" placeholder="Твоё имя" aria-label="Имя" required><button class="go">Начать</button></form>${cloud.ON ? '<p>Уже есть кабинет? <button class="txt" data-act="cab">Войти</button></p>' : ''}</section>`; return; }
-  ({ pick: viewPick, cat: viewCat, taste: viewTaste, rated: viewRated, u: () => mates.friend(location.hash.slice(3)) })[v](); if (keep) scrollTo(0, y); else scrollTo(0, 0);
+  ({ pick: viewPick, cat: viewCat, soon: () => ahead.view(), taste: viewTaste, rated: viewRated, u: () => mates.friend(location.hash.slice(3)) })[v](); if (keep) scrollTo(0, y); else scrollTo(0, 0);
 }
 const tog = (set, v) => set.has(v) ? set.delete(v) : set.add(v);
 const act = {
@@ -350,7 +378,9 @@ const act = {
   tab3: v => { at = +v; drawShow(); }, words: (v, b) => { ui.words = !ui.words; $('.words').classList.toggle('on', ui.words); b.setAttribute('aria-expanded', ui.words); drawFilters(); picking(); lockup(); },
   fold: (v, b) => { const e = document.getElementById(v), on = e.hidden; app.querySelectorAll('.fold').forEach(q => { if (q !== e && q.parentElement === e.parentElement) q.hidden = true; }); e.hidden = !on; document.querySelectorAll('[data-act="fold"]').forEach(q => { const t = document.getElementById(q.dataset.v); if (t) q.setAttribute('aria-expanded', !t.hidden); }); lockup(); if (on) e.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' }); },
   skip: async v => { const [id, w] = v.split('|'), ops = w === 'dub' ? [{ c: 'nodub', k: id, v: 1 }] : [{ c: 'skip', k: id, v: { why: w === 'no' ? 'no' : 'later', r: w, at: Date.now() } }]; const d = await save(ops); if (w === 'no') cloud.mark(id, 'no'); if (w === 'long') ui.time = ui.time === 'any' ? 'few' : ui.time; toast(d ? 'Учёл. Сдвинулось: ' + d : w === 'dub' ? 'Больше не покажу' : w === 'long' ? 'Показываю покороче' : 'Убрал'); if (sheet.open) sheet.close(); if (view() === 'pick') { drawFilters(); drawResults(); } else render(true); },
-  title: v => { if (sheet.open && open && open !== v) trail.push(open); else if (!sheet.open) trail = []; openTitle(v); }, back: () => openTitle(trail.pop()), again: v => { $('#mTop').innerHTML = card.waiting; fill(byId.get(v)); },
+  title: v => { step2(v); openTitle(v); }, back: () => { const v = trail.pop(); v[0] === '@' ? openPerson(people.byI(+v.slice(1))) : openTitle(v); },
+  person: v => { step2('@' + v); openPerson(people.byI(+v)); }, castp: async v => { const [name, id] = v.split('|'), was = open; await people.load(); if (open !== was) return; const p = people.at(name, id); p && p.n > 1 ? act.person(p.i) : toast('Других работ этого человека в базе нет'); },
+  whoq: v => { ui.text = $('#q').value = people.byI(+v).name; ui.hidden.clear(); drawResults(); }, catq: v => { ui.cat.q = $('#cq').value = people.byI(+v).name; drawCat(); }, again: v => { $('#mTop').innerHTML = card.waiting; fill(byId.get(v)); },
   play: v => { const b = $('.tvb', sheet); b.hidden = false; b.innerHTML = card.player(v); b.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' }); },
   open: (v, b) => { const e = document.getElementById(v); e.hidden = !e.hidden; b.setAttribute('aria-expanded', !e.hidden); }, allcast: (v, b) => { b.previousElementSibling.querySelectorAll('[hidden]').forEach(e => e.hidden = false); b.remove(); }, allparts: (v, b) => act.allcast(v, b),
   shot: (v, b) => { const on = b.classList.toggle('on'); if (on) b.firstElementChild.src = v; b.scrollIntoView({ block: 'nearest', inline: 'start', behavior: calm ? 'auto' : 'smooth' }); },
@@ -364,7 +394,7 @@ const act = {
   sdel: () => { ui.cat.sort.length = 1; ui.so = null; drawCat(true); $('#sortb')?.focus({ preventScroll: true }); }, creset: () => { const type = ui.cat.on.type; ui.cat = CAT0(); if (type) ui.cat.on.type = type; viewCat(); },
   sec: v => { if (v) ui.cat.on.type = { [v]: 1 }; else delete ui.cat.on.type; const ok = useful(cat, v, ctx()); for (const [g, o] of Object.entries(ui.cat.on)) if (g !== 'type' && g !== 'mine') for (const k of Object.keys(o)) if (!ok.has(g + '|' + k)) delete o[k]; drawCat(true); $(`[data-act="sec"][data-v="${v}"]`)?.focus(); },
   lucky: () => act.title(found[Math.floor(Math.random() * Math.min(found.length, 200))].id),
-  rate: v => openRate(v), close: () => sheet.close(), score: v => { ed.s = +v; const y = sheet.scrollTop; drawRate(); sheet.scrollTop = y; $(`.stars [data-v="${v}"]`).focus(); },
+  rate: v => openRate(v), close: () => sheet.close(), score: v => { ed.s = +v; const y = sheet.scrollTop; drawRate(); sheet.scrollTop = y; $(`.stars [data-v="${v}"]`).focus(); }, tenth: v => { const y = sheet.scrollTop; ed.s = tenth() === +v ? whole() : +(whole() + v / 10).toFixed(1); drawRate(); sheet.scrollTop = y; $(`.tenths [data-v="${v}"]`).focus(); },
   plus: (v, b) => { tog(ed.plus, v); b.setAttribute('aria-pressed', ed.plus.has(v)); }, minus: (v, b) => { tog(ed.minus, v); b.setAttribute('aria-pressed', ed.minus.has(v)); }, word: (v, b) => { tog(ed.words, v); b.setAttribute('aria-pressed', ed.words.has(v)); },
   saverate: () => saveRate(), unrate: async v => { await save([{ c: 'ratings', k: v, v: null }]); sheet.close(); toast('Оценку убрал'); render(true); },
   moreasp: () => { ed.more = true; drawRate(); }, reveal: (v, b) => { b.nextElementSibling.hidden = false; b.remove(); },
@@ -384,7 +414,7 @@ const act = {
   addweb: v => openAdd(far.items.filter(x => !byId.has(x.id))[+v]),
   doadd: async () => { const x = { sim: [], seasons: 0, p: '', r: '', ...ed.add, f: traitsFrom(ed.add.g, [...ed.words]) }; try { const r = await api('/api/custom', x); S.customRev = r.customRev; } catch { return toast('Не добавилось: сервер не отвечает'); } await loadCatalog(); openRate(x.id); },
   dump: async () => { const { dump } = await import('./net.js'), a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([dump()], { type: 'application/json' })), download: 'Зайдёт — мой вкус.json' }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast('Копия сохранена в загрузки'); },
-  people: openPeople, newp: openPeople, grid: () => greet.open('seen'), ...greet.act, ...mates.act
+  people: openPeople, newp: openPeople, grid: () => greet.open('seen'), ...greet.act, ...mates.act, ...ahead.act
 };
 // «Закрыть», Esc или щелчок мимо — всё отмеченное в знакомстве сохраняется в любом случае
 sheet.addEventListener('close', async () => { if (sheet.open) return; if (greet.on()) return greet.end(); open = null; trail = []; sheet.querySelectorAll('iframe').forEach(f => f.remove()); if (ed?.seen) { ed = null; toast('Отметил, что смотрел. Больше не предложу.'); return render(true); } });
@@ -394,7 +424,11 @@ document.addEventListener('submit', async e => {
   if (f === 'cat') { $('#cq').blur(); drawCat(); } else if (f === 'ask') { ui.text = $('#q').value; ui.hidden.clear(); $('#q').blur(); drawResults(true); } else if (f === 'find') act.far('', $('[data-act="far"]') || {});
   else if (f === 'newp') { const name = new FormData(e.target).get('name').trim(); if (!name) return; try { const r = await api('/api/profile', { name }); setState(await api('/api/state')); ui.q = null; act.me(r.pid); greet.open(); } catch { toast('Не создалось: сервер не отвечает'); } }
 });
+// список людей большой, поэтому грузим его, когда человек собрался искать
+const wake = async () => { if (people.ready() || !(await people.load())) return; if (view() === 'pick' && ui.text.trim().length > 2) drawResults(); else if (view() === 'cat' && ui.cat.q.trim().length > 2) drawCat(); else if (view() === 'rated' && ui.find?.trim().length > 2) drawFound(); };
+document.addEventListener('focusin', e => { if (['q', 'cq', 'f'].includes(e.target.id)) wake(); });
 let deb; document.addEventListener('input', e => {
+  if (['q', 'cq', 'f'].includes(e.target.id)) wake();
   if (e.target.id === 'cq') { ui.cat.q = e.target.value; clearTimeout(deb); deb = setTimeout(() => drawCat(), 160); return; }
   if (e.target.id === 'q') { ui.text = e.target.value; clearTimeout(deb); deb = setTimeout(() => { ui.hidden.clear(); drawResults(); }, 350); } else if (e.target.id === 'f') { ui.find = e.target.value; drawFound(); } else if (e.target.id === 'drop') ed.drop = +e.target.value || 0;
   else if (e.target.dataset.knob) e.target.style.setProperty('--v', (+e.target.value + 2) / 4);

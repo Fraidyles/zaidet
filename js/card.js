@@ -24,8 +24,8 @@ export function about(x, d) {
 }
 const initials = n => n.split(/[\s-]+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('');
 export function cast(x, d) {
-  const one = (a, i) => `<li ${i > 7 ? 'hidden' : ''}><span class="face"><em>${esc(initials(a.n))}</em>${a.i ? `<img src="${shot(x, d, i)}" alt="" loading="lazy" onerror="this.remove()">` : ''}</span><b>${esc(a.n)}</b>${a.r ? `<small>${esc(d.castS + a.r)}</small>` : ''}</li>`;
-  const crew = d.crew.length ? `<p class="bill">${d.crew.map(([k, v]) => `<i>${esc(k.toLowerCase())}</i> ${esc(v)}`).join(' ')}</p>` : '';
+  const one = (a, i) => `<li ${i > 7 ? 'hidden' : ''}><span class="face"><em>${esc(initials(a.n))}</em>${a.i ? `<img src="${shot(x, d, i)}" alt="" loading="lazy" onerror="this.remove()">` : ''}</span>${/ролях|озвуч/.test(d.castT) ? `<b><button data-act="castp" data-v="${esc(a.n)}|${x.id}">${esc(a.n)}</button></b>` : `<b>${esc(a.n)}</b>`}${a.r ? `<small>${esc(d.castS + a.r)}</small>` : ''}</li>`, who = v => v.split(', ').map(n => `<button data-act="castp" data-v="${esc(n)}|${x.id}">${esc(n)}</button>`).join(', ');
+  const crew = d.crew.length ? `<p class="bill">${d.crew.map(([k, v]) => `<i>${esc(k.toLowerCase())}</i> ${/^(Режисс|Создат|Автор)/.test(k) ? who(v) : esc(v)}`).join(' ')}</p>` : '';
   if (!d.cast.length && !crew) return '';
   return `<section class="blk"><h3>${d.cast.length ? esc(d.castT) : 'Кто делал'}</h3>${d.cast.length ? `<ul class="cast">${d.cast.map(one).join('')}</ul>${d.cast.length > 8 ? `<button class="txt" data-act="allcast">Ещё ${d.cast.length - 8}</button>` : ''}` : ''}${crew}</section>`;
 }

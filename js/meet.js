@@ -15,9 +15,9 @@ export function meet({ sheet, P, M, save, cat, byId, known, poster, scene, esc, 
     for (let i = 0; out.length < n && i < 400; i++) for (const r of rows) { const x = r[i]; if (!x || out.length >= n || (x.fam && fam.has(x.fam))) continue; if (x.fam) fam.add(x.fam); out.push(x.id); } s.ids.push(...out); return out; };
   const nope = act => `<button class="txt nope" data-act="${act}" data-v="none">Ничего из этого</button>`; // прячется, как только что-то отмечено
   const gt = (i, on, t) => `<button class="gt" data-act="mtap" data-v="${i}" aria-pressed="${on}" aria-label="${esc(byId().get(i).t)}">${poster(byId().get(i))}<em>${t}</em></button>`;
-  const low = () => Object.values(P().ratings).filter(r => r.s <= 6).length;
+  const low = () => Object.values(P().ratings).filter(r => r.s < 7).length;
   function pickWhy() { // два любимых, непохожих друг на друга, и самое неудачное
-    const l = Object.entries(P().ratings).filter(([i, r]) => r.s && byId().has(i) && !r.plus?.length && !r.minus?.length).map(([i, r]) => ({ x: byId().get(i), s: r.s })).sort((a, b) => b.s - a.s), hi = l.filter(o => o.s >= 8).slice(0, 7), a = hi[0], b = a && hi.slice(1).sort((u, v) => sameTaste(u.x, a.x) - sameTaste(v.x, a.x))[0], bad = l.filter(o => o.s <= 6).slice(-1)[0]; return [a, b, bad].filter(Boolean); }
+    const l = Object.entries(P().ratings).filter(([i, r]) => r.s && byId().has(i) && !r.plus?.length && !r.minus?.length).map(([i, r]) => ({ x: byId().get(i), s: r.s })).sort((a, b) => b.s - a.s), hi = l.filter(o => o.s >= 8).slice(0, 7), a = hi[0], b = a && hi.slice(1).sort((u, v) => sameTaste(u.x, a.x) - sameTaste(v.x, a.x))[0], bad = l.filter(o => o.s < 7).slice(-1)[0]; return [a, b, bad].filter(Boolean); }
   const go = step => { s.step = step;
     if (step === 'seen' && !s.ids.length) s.first = lineup(innerWidth < 861 ? 36 : 48);
     if (step === 'rate') { s.queue = [...s.seen].slice(0, CAP); s.i = 0; const rest = [...s.seen].slice(CAP); if (rest.length) save(rest.map(k => ({ c: 'skip', k, v: { why: 'seen', at: Date.now() } }))); if (!s.queue.length) return go('low'); }
