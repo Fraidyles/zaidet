@@ -343,7 +343,7 @@ const top3 = () => { const c = { need: {}, types: new Set(), kor: false, like: n
 const greet = meet({ sheet, P, M, save, cat: () => cat, byId: () => byId, known: () => known, poster, scene, esc, qt, cta, chip, aspects, meta, tint, toast, say: () => verdict(true), top: top3, pct, done: () => { ui.q = null; ui.delta = ''; if (view() === 'pick') render(); else location.hash = 'pick'; } });
 
 // ——— маршруты и действия ———
-const ahead = premieres({ app, sheet, P, M, byId: () => byId, cat: () => cat, esc, qt, cta, chip, poster, scene, frame, gist, tint, tone, toast, save, pl, live: () => view() === 'soon' });
+const ahead = premieres({ app, sheet, P, M, byId: () => byId, cat: () => cat, esc, qt, cta, chip, poster, scene, frame, gist, tint, tone, toast, save, pl, live: () => !!P() && view() === 'soon' });
 const NAV = [['pick', 'Подбор'], ['cat', 'Каталог'], ['soon', 'Скоро'], ['taste', 'Вкус'], ['rated', 'Оценки']];
 const view = () => { const h = location.hash.slice(1); return h === 'me' || NAV.some(n => n[0] === h) ? h : /^u=\w+$/.test(h) ? 'u' : 'pick'; };
 const mates = club({ app, sheet, P, M, byId: () => byId, cat: () => cat, esc, qt, chip, cta, poster, tile, tint, toast, pct, pl, kind, render: k => render(k), own: id => own.some(x => x.id === id), open: id => { trail = []; openTitle(id); }, hello: () => greet.open(),
