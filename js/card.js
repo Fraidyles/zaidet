@@ -12,7 +12,7 @@ export const waiting = `<div class="tv wait"><span>Ищу трейлер</span><
 export const failed = x => `<section class="blk"><p>Подробности не загрузились: источник не ответил.</p><div class="acts"><button class="txt" data-act="again" data-v="${x.id}">Попробовать ещё раз</button>${link(search(x), 'Трейлер на YouTube')}${x.url ? link(x.url, 'Страница о нём') : ''}</div></section>`;
 
 export function trailer(x, d) {
-  const n = d.cast.length + d.shots.length * 2, t = d.trailer, extra = d.video.filter((v, i, L) => L.findIndex(q => q.kind === v.kind) === i).map(v => `<button class="txt" data-act="play" data-v="${v.id}">${v.kind === 'op' ? 'Опенинг' : v.kind === 'ed' ? 'Эндинг' : 'Фильм целиком'}</button>`);
+  const n = d.cast.length + d.shots.length * 2, t = d.trailer, extra = d.video.filter((v, i, L) => L.findIndex(q => q.kind === v.kind) === i).map(v => `<button class="txt" data-act="play" data-v="${v.id}"${v.kind === 'full' ? ' data-full' : ''}>${v.kind === 'op' ? 'Опенинг' : v.kind === 'ed' ? 'Эндинг' : 'Фильм целиком'}</button>`);
   const row = [link(search(x), t ? 'Трейлер на русском' : 'Найти трейлер на YouTube'), ...extra];
   return `<section class="blk vid">${t ? `<div class="tvb"><button class="tv" data-act="play" data-v="${t.id}"><img src="${shot(x, d, n)}" alt="" onerror="this.remove()"><span>${t.s ? `Трейлер, сезон ${t.s}` : 'Трейлер'}</span></button></div>${t.s > 1 ? `<p class="sub">Трейлер только к ${t.s}-му сезону, в нём могут быть спойлеры.</p>` : ''}` : `<div class="tvb" ${extra.length ? '' : 'hidden'}></div>`}<div class="acts">${row.join('')}</div></section>`;
 }

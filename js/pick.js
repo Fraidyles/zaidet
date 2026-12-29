@@ -2,6 +2,7 @@
 import { stories, med, TRAITS, T, total, firstLen, kind, banned, mark } from './engine.js';
 import { slow } from './catalog.js';
 import { eq, byName } from './name.js';
+import { words as changes, better, apart, name as wantName } from './but.js';
 
 export const MOODS = [['Лёгкое', { H: 1, D: -1 }], ['Поржать', { H: 1.6 }], ['Экшн', { A: 1, P: 1 }], ['С первой серии', { K: 1 }], ['Умное', { M: 1 }], ['Имба-герой', { O: 1 }],
   ['Эпичное', { W: 1, S: 1 }], ['Душевное', { E: 1 }], ['Уютное', { Z: 1, D: -1 }], ['Мрачное', { D: 1 }], ['Жуткое', { F: 1 }], ['Романтика', { R: 1 }]];
@@ -23,10 +24,11 @@ export function findTitle(q, cat, strict) {
   return best ? best.x : byName(cat, q, { top: 1 })[0] || null;
 }
 export function parse(text, cat) {
-  const c = { need: {}, types: new Set(), kor: false, like: null, epMax: 0, minMax: 0, time: '', got: [] };
+  const c = { need: {}, types: new Set(), kor: false, like: null, but: [], epMax: 0, minMax: 0, time: '', got: [] };
   let s = ' ' + text.toLowerCase() + ' ';
-  const lk = s.match(/(?:похож\S*\s+на|в духе|вроде|типа|как)\s+[«"]?([^,.»"]{3,40})/);
-  if (lk) { c.like = findTitle(lk[1], cat); if (c.like) { c.got.push('похоже на «' + c.like.t + '»'); s = s.replace(lk[0], ' '); } }
+  const [wants, less] = changes(s); // «как Интерстеллар, но веселее»
+  const lk = (wants.length ? less.replace(/\s+(но|только|и)\s+(?=[,.]|\s|$)/g, ' , ') : s).match(/(?:похож\S*\s+на|в духе|вроде|типа|как)\s+[«"]?([^,.»"]{3,40})/);
+  if (lk) { c.like = findTitle(lk[1], cat); if (c.like) { c.but = wants; c.got.push('похоже на «' + c.like.t + '»' + (wants.length ? ', но ' + wants.map(wantName).join(' и ') : '')); s = (wants.length ? less : s).replace(lk[0], ' ').replace(lk[1], ' '); } }
   if (/аним[еэ]/.test(s)) c.types.add('anime'); if (/мульт|мультик/.test(s)) c.types.add('toon'); if (/(?<!мульт)сериал|дорам/.test(s)) c.types.add('series');
   if (/(?<!мульт)фильм|кино|полнометр/.test(s)) { if (c.types.has('anime') || c.types.has('toon')) c.full = true; else c.types.add('film'); }
   if (/мультсериал/.test(s)) c.ser = true;
@@ -50,30 +52,38 @@ const lg = p => Math.log(p / (1 - p));
 export const dubOk = { native: 0, yes: 0, likely: 0, maybe: -.55, no: -9 };
 export const sameTaste = (a, b) => { let d = 0; for (let i = 0; i < 16; i++) d += (a.v[i] - b.v[i]) ** 2; return Math.exp(-d / .7); };
 
-export function rank(cat, models, profs, c, hidden = new Set()) {
-  const now = Date.now(), out = [], told = stories(cat, profs); models.forEach(m => m.warm(cat));
-  for (const x of cat) {
-    if (hidden.has(x.id) || x.dub === 'no') continue;
-    if (profs.some(p => p.ratings[x.id] || p.nodub[x.id] || p.watch[x.id] || (p.skip[x.id] && (p.skip[x.id].why !== 'later' || now - p.skip[x.id].at < 6048e5)))) continue;
-    if (banned(x, profs, c.types)) continue;
-    if (x.rec) continue; // нарезка сериала: лучше смотреть сам сериал
-    if (x.pre || told.has(x.fam)) continue; // продолжения и пересказы виденного — не находка: они в каталоге под «Продолжения»
+// Подходит ли тайтл под запрос этим людям: то же правило и для подбора, и для чисел в фильтрах. c.ok — условия из выпадающих списков
+export function able(cat, profs, c, hidden = new Set()) {
+  const now = Date.now(), told = stories(cat, profs), need = Object.keys(c.need).length;
+  return x => {
+    if (hidden.has(x.id) || x.dub === 'no') return false;
+    if (profs.some(p => p.ratings[x.id] || p.nodub[x.id] || p.watch[x.id] || (p.skip[x.id] && (p.skip[x.id].why !== 'later' || now - p.skip[x.id].at < 6048e5)))) return false;
+    if (x.rec) return false; // нарезка сериала: лучше смотреть сам сериал
+    if (x.pre || told.has(x.fam)) return false; // продолжения и пересказы виденного — не находка: они в каталоге под «Продолжения»
     const film = !!x.film, k = kind(x);
-    if (c.types.size && !c.types.has(k)) continue; // разделы не смешиваются
-    if (c.full && !film || c.ser && film) continue;
-    if (c.genres?.length && !c.genres.every(g => x.g?.includes(g))) continue;
-    if (c.kor && !x.kor && x.c !== 'KR') continue;
-    if (c.epMax && (film || x.ep > c.epMax)) continue;
-    if (c.minMax && total(x) > c.minMax) continue;
-    if (c.need.K > 0 && slow(x)) continue; // просил «с первой серии», а этот раскачивается
-    if (c.time === 'evening' && total(x) > 185) continue;
-    if (c.time === 'few' && (film || !x.ep || x.ep > 13)) continue;
-    if (c.time === 'long' && (film || total(x) < 900)) continue;
-    const f = fit(x, c.need); if (f < .5) continue;
-    if (c.like && x.id === c.like.id) continue;
+    if (c.types.size && !c.types.has(k)) return false; // разделы не смешиваются
+    if (c.ok && !c.ok(x)) return false;
+    if (banned(x, profs, c.types)) return false;
+    if (c.full && !film || c.ser && film) return false;
+    if (c.genres?.length && !c.genres.every(g => x.g?.includes(g))) return false;
+    if (c.kor && !x.kor && x.c !== 'KR') return false;
+    if (c.epMax && (film || x.ep > c.epMax)) return false;
+    if (c.minMax && total(x) > c.minMax) return false;
+    if (c.need.K > 0 && slow(x)) return false; // просил «с первой серии», а этот раскачивается
+    if (c.time === 'evening' && total(x) > 185) return false;
+    if (c.time === 'few' && (film || !x.ep || x.ep > 13)) return false;
+    if (c.time === 'long' && (film || total(x) < 900)) return false;
+    return !(need && fit(x, c.need) < .5) && !(c.like && x.id === c.like.id) && !(c.but?.length && !c.but.every(w => better(w, c.like, x)));
+  };
+}
+export function rank(cat, models, profs, c, hidden = new Set()) {
+  const out = [], good = able(cat, profs, c, hidden); models.forEach(m => m.warm(cat));
+  for (const x of cat) {
+    if (!good(x)) continue; const f = fit(x, c.need);
     const pr = models.map(m => m.predict(x)), ps = pr.map(q => q.p), p = ps.length > 1 ? .7 * Math.min(...ps) + .3 * ps.reduce((a, b) => a + b) / ps.length : ps[0];
     let v = lg(p) + (Object.keys(c.need).length ? 5 * (f - .75) : 0) + dubOk[x.dub];
-    if (c.like) v += (c.near?.length ? 1.2 : 3.2) * sameTaste(x, c.like) + (x.nb.has(c.like.id) ? 1.2 : 0) + (c.near?.includes(x.id) ? 5 - .15 * c.near.indexOf(x.id) : 0) + (x.kor && c.like.kor ? .8 : 0);
+    if (c.like && c.but?.length) v += -.45 * apart(c.like, x, c.but) + .6 * (x.g || []).filter(g => c.like.g?.includes(g)).length + (c.near?.includes(x.id) ? 1.5 : 0); // «как …, но веселее»: далеко не уходим, а то, что просили поменять, не мешает
+    else if (c.like) v += (c.near?.length ? 1.2 : 3.2) * sameTaste(x, c.like) + (x.nb.has(c.like.id) ? 1.2 : 0) + (c.near?.includes(x.id) ? 5 - .15 * c.near.indexOf(x.id) : 0) + (x.kor && c.like.kor ? .8 : 0);
     out.push({ x, p, ps, sd: Math.max(...pr.map(q => q.sd)), m: pr[0].m, f, v });
   }
   return out.sort((a, b) => b.v - a.v);

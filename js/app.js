@@ -1,16 +1,23 @@
 import { prep, train, TRAITS, T, PLUS, MINUS, reasons, topicOf, stories, total, firstLen, kind, kindName, watched, banned, BANS, mark } from './engine.js';
-import { MOODS, TIMES, DESCRIBE, parse, rank, three, why, question, traitsFrom, sameTaste, samples, answer } from './pick.js';
+import { MOODS, DESCRIBE, parse, rank, able, fit, three, why, question, traitsFrom, sameTaste, samples, answer } from './pick.js';
 import { KNOWN } from './known.js';
 import { byName, words } from './name.js';
 import { deep, paint, tone, still } from './color.js';
-import { soon as premieres } from './soon.js';
+import { soon as premieres, ARROW } from './soon.js';
 import * as people from './people.js';
-import { GROUPS, PANEL, WAYS, MOODWAYS, wayName, useful, query, label, count, slow, start, lead } from './catalog.js';
+import { GROUPS, NOTS, WAYS, MOODWAYS, wayName, useful, pass, query, label, slow, start, lead } from './catalog.js';
+import { box, group, minus, person, choice, folk, chosen, needPeople } from './filter.js';
 import * as card from './card.js';
+import { WANTS, nearly, offers } from './but.js';
+import * as eps from './epscore.js';
+import * as remind from './remind.js';
+import { fresh, back as sameSpot } from './fresh.js';
 import { meet } from './meet.js';
 import { api, pic, WEB } from './net.js';
 import * as cloud from './cloud.js';
 import { club } from './club.js';
+import { sources, rescue, also } from './play/store.js';
+import { resume, left, clock, epName } from './play/time.js';
 
 const $ = (s, r = document) => r.querySelector(s), app = $('#app'), sheet = $('#sheet');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -18,10 +25,13 @@ const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('z:' 
 const pl = (n, a, b, c) => { const m = n % 10, h = n % 100; return n + ' ' + (m === 1 && h !== 11 ? a : m > 1 && m < 5 && (h < 12 || h > 14) ? b : c); };
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let cat = [], byId = new Map(), S = { rev: -1, profiles: {} }, known = [], models = new Map(), own = [];
-const ui = { me: ls.get('me', null), who: ls.get('who', []), moods: new Set(), types: new Set(), time: 'any', text: '', hidden: new Set(), list: 'all', find: '', q: null, qn: 0, delta: '' };
+const ui = { me: ls.get('me', null), who: ls.get('who', []), moods: new Set(), on: {}, text: '', hidden: new Set(), list: 'all', find: '', q: null, qn: 0, delta: '' };
 
 // ——— данные ———
-async function loadCatalog() { const [c, u] = await Promise.all([api('/api/catalog'), api('/api/custom')]); const ids = new Set(c.map(x => x.id)); own = u.filter(x => !ids.has(x.id)); cat = [...c, ...own]; byId = prep(cat); known = KNOWN.map(t => cat.find(x => x.t === t && !x.pre)?.id).filter(Boolean); models.clear(); }
+async function loadCatalog() { const [c, u] = await Promise.all([api('/api/catalog'), api('/api/custom')]); const ids = new Set(c.map(x => x.id)); own = u.filter(x => !ids.has(x.id)); cat = [...c, ...own]; byId = prep(cat); known = KNOWN.map(t => cat.find(x => x.t === t && !x.pre)?.id).filter(Boolean); models.clear(); grow(extra); }
+// Произведения, которые администратор добавил к источникам: их находит поиск и открывает карточка. В подбор и каталог не попадают, советы считаются только по размеченной базе
+let extra = []; const shelf = () => extra.length ? [...cat, ...extra] : cat;
+function grow(L) { for (const x of extra) if (byId.get(x.id) === x) byId.delete(x.id); extra = L.filter(x => x?.id && !byId.has(x.id)); for (const [id, x] of prep(extra)) byId.set(id, x); if (!extra.some(x => Object.values(S.profiles).some(p => p.ratings[x.id]))) return false; models.clear(); return true; } // оценённое учитываем, как и раньше у добавленных руками
 function setState(s) { S = { ...S, ...s }; models.clear(); const ids = Object.keys(S.profiles); if (!S.profiles[ui.me]) ui.me = ids[0] || null; crew(); }
 // с кем смотрим: свои профили и друзья. Хотя бы один свой есть всегда
 function crew() { ui.who = ui.who.filter(P); if (!ui.who.some(i => S.profiles[i])) ui.who = ui.me ? [ui.me] : []; }
@@ -37,6 +47,8 @@ async function save(ops, pid = ui.me) {
   const now = new Map(M(pid).tilts), t = [...new Set([...was.keys(), ...now.keys()])].map(k => [k, (now.get(k) || 0) - (was.get(k) || 0)]).filter(a => Math.abs(a[1]) > .01).map(([k, v]) => (k === 'len' ? 'длинное' : k === 'old' ? 'старое' : k.slice(2)) + (v > 0 ? ' ↑' : ' ↓'));
   return [...d.map(x => TRAITS[x.i] + (x.d > 0 ? ' ↑' : ' ↓')), ...t].slice(0, 4).join(', ');
 }
+// место в фильме сохраняем мимо save(): вкус от него не зависит, пересчитывать подбор незачем
+const keep = (pid, k, v, far) => { const p = S.profiles[pid]; if (!p) return; (p.play ??= {})[k] = v; api('/api/set', { pid, ops: [{ c: 'play', k, v }] }).then(r => { if (r.rev === S.rev + 1) S.rev = r.rev; if (far && pid === cloud.my.pid) cloud.touch(); }).catch(() => {}); };
 let tt; const toast = t => { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => e.classList.remove('on'), 4200); };
 
 // ——— мелочи вида ———
@@ -73,36 +85,48 @@ const aspects = (x, list, set, act, open) => { const bad = list === MINUS, all =
 const cta = (t, act, v = '', cls = '') => `<button class="go ${cls}" data-act="${act}" data-v="${esc(v)}">${t}</button>`;
 
 // ——— экран «Подбор» ———
-function context(text = ui.text) {
-  const c = parse(text, cat); for (const m of ui.moods) for (const [k, v] of Object.entries(MOODS.find(a => a[0] === m)[1])) c.need[k] = v;
-  for (const t of ui.types) c.types.add(t); if (ui.time !== 'any') c.time = ui.time; return c;
+function context(text = ui.text, skip = '') { // skip — какое поле не учитывать: нужно, чтобы посчитать его варианты
+  const c = parse(text, cat), on = skip ? { ...ui.on, [skip]: undefined } : ui.on, who = folk(on), k = { now: new Date().getFullYear() }; for (const m of ui.moods) Object.assign(c.need, mood(m));
+  for (const t of Object.keys(on.type || {})) c.types.add(t); c.ok = x => pass(x, on, k) && (!who || who(x)); return c;
 }
+const mood = m => MOODS.find(a => a[0] === m)[1];
+// люди из того, что понравилось: ими начинается список в полях «Актёр» и «Режиссёр»
+const fans = new Map(), liked = role => { if (!people.ready()) return []; const k = role + S.rev + ui.me; if (!fans.has(k)) { fans.clear(); const T = new Set(Object.entries(P().ratings).filter(e => e[1].s >= 8).map(e => e[0])), n = p => people.works(p, role).concat(role === 'dir' ? people.works(p, 'own') : []).filter(i => T.has(i)).length; fans.set(k, people.all().map(p => [p, n(p)]).filter(a => a[1] > 1).sort((a, b) => b[1] - a[1] || a[0].i - b[0].i).map(a => a[0]).slice(0, 20)); } return fans.get(k); };
+const pickEnv = { on: () => ui.on, ctx: () => ({ now: new Date().getFullYear() }), liked, byId: () => byId, pool: skip => cat.filter(able(cat, ui.who.map(P), context(ui.text, skip), ui.hidden)) };
+const pickBox = box({ id: 'p', esc, host: () => $('#words'), change: k => { if (k === 'pals') return; ui.hidden.clear(); drawFilters(); drawResults(); }, fields: () => { const E = pickEnv, many = [...Object.values(S.profiles), ...cloud.my.friends.map(f => f.prof)]; return [
+  group(E, 'type', 'Что', { any: 'Всё подряд' }), group(E, 'genre', 'Жанр', { any: 'Любой' }),
+  choice('mood', 'Настроение', () => MOODS.map(m => [m[0], m[0], ui.moods.has(m[0])]), v => tog(ui.moods, v), { any: 'Любое', clear: () => ui.moods.clear(), counts: () => { const L = E.pool(''), need = context().need; return m => { const q = { ...need, ...mood(m) }; return L.reduce((n, x) => n + (fit(x, q) >= .5 && !(q.K > 0 && slow(x))), 0); }; } }),
+  person(E, 'cast', 'Актёр'), person(E, 'dir', 'Режиссёр'), group(E, 'year', 'Год', { any: 'Любой' }),
+  choice('pals', 'С кем смотрим', () => many.length > 1 ? many.map(p => [p.id, p.name, ui.who.includes(p.id)]) : [['+', 'Добавить человека', false]], v => v === '+' ? openPeople() : act.who(v), { always: true, value: () => ui.who.length > 1 ? ui.who.map(i => i === ui.me ? 'Я' : P(i).name).join(', ') : 'Только я' }),
+  group(E, 'from', 'Страна', { any: 'Любая', fine: 1 }), group(E, 'len', 'Длина', { any: 'Любая', fine: 1, only: ['eve', 'm100', 'm130', 'm150', 's13', 's50', 'long', 'done'] }), group(E, 'rate', 'Оценка зрителей', { any: 'Любая', one: 1, fine: 1 }), group(E, 'go', 'Когда цепляет', { fine: 1 }), group(E, 'who', 'Герои', { fine: 1 }), group(E, 'fame', 'Известность', { fine: 1 }), group(E, 'dub', 'Озвучка', { any: 'Любая', fine: 1 }), minus(E, 'no', 'Чего не надо', NOTS, { fine: 1 })]; } });
 let cur = [], at = 0, all = 0, soon;
 function viewPick() {
   app.innerHTML = `<section class="stage" id="res"><div class="big" id="big"></div>
-    <div class="req"><form class="ask" data-form="ask"><input id="q" name="q" value="${esc(ui.text)}" autocomplete="off" enterkeyhint="search" placeholder="Фильм, актёр, настроение" aria-label="Что ищем: настроение, название, режиссёр или актёр"><button type="button" data-act="words" id="fb" aria-expanded="${!!ui.words}"></button></form>
-    <div class="words ${ui.words ? 'on' : ''}"><div class="ws" id="moods"></div><div class="ws" id="types"></div><div class="ws" id="times"></div><div class="ws" id="whos"></div></div></div>
-    <div class="show" id="show" aria-live="polite"></div><div class="tabs3" id="tabs3"></div></section>`;
+    <div class="req"><form class="ask" data-form="ask"><input id="q" name="q" value="${esc(ui.text)}" autocomplete="off" enterkeyhint="search" placeholder="Фильм, актёр, настроение" aria-label="Что ищем: настроение, название, режиссёр или актёр"><button type="button" data-act="words" id="fb" aria-expanded="${!!ui.words}"></button><div class="dd hint" hidden></div></form>
+    <div class="words ${ui.words ? 'on' : ''}" id="words"></div></div>
+    <div class="show" id="show" aria-live="polite"></div><div class="tabs3" id="tabs3"></div></section>${contRow()}`; if ($('#cont')) { tint($('#cont')); contEnds(); }
   new ResizeObserver(shade).observe($('#show')); drawFilters(); drawResults();
 }
+// «Продолжить просмотр»: полоса внизу главной, есть только когда что-то начато
+const begun = () => resume(P(), id => byId.has(id)).slice(0, 12), stand = q => cap1([epName(q.ep), q.t > 15 ? left(q) : ''].filter(Boolean).join(', ') || 'с начала'), share = q => q.d ? Math.min(100, Math.round(q.t / q.d * 100)) : 0;
+const contRow = () => { const L = begun(); return L.length ? `<section class="cont" id="cont"><h2>Продолжить просмотр</h2><div class="cts">${L.map(q => { const x = byId.get(q.id); return `<button class="ct" data-act="resume" data-v="${x.id}" data-still="${x.id}"><span>${scene(x, 'small')}</span><span><b>${esc(noYear(x.t))}</b><small>${esc(stand(q))}</small></span><i style="width:${share(q)}%"></i></button>`; }).join('')}</div><span class="cm" hidden><button data-act="contmove" data-v="-1" aria-label="Листать назад">${ARROW}</button><button data-act="contmove" data-v="1" aria-label="Листать вперёд">${ARROW}</button></span></section>` : ''; };
+const contEnds = () => { const e = $('.cts'); if (!e) return; const [a, b] = document.querySelectorAll('.cm button'), max = e.scrollWidth - e.clientWidth; a.parentNode.hidden = max < 4 && e.scrollLeft < 4; a.disabled = e.scrollLeft < 4; b.disabled = e.scrollLeft > max - 4; };
+app.addEventListener('scroll', e => { if (e.target.matches?.('.cts')) contEnds(); }, { capture: true, passive: true }); addEventListener('resize', contEnds);
+function drawCont() { const e = $('#cont'), t = contRow(); if (e) e.outerHTML = t; else if (t) app.insertAdjacentHTML('beforeend', t); if (t) { tint($('#cont')); contEnds(); } lockup(); }
 const qt = t => '«' + esc(t).replace(/«([^»]*)»/g, '„$1“') + '»';
 // что включил и ещё не оценил: цифра у «Оценок», сам вопрос там же наверху
 const waiting = () => Object.entries(P()?.watch || {}).filter(([id]) => byId.has(id)).sort((a, b) => a[1].at - b[1].at).map(a => byId.get(a[0]));
 function drawFilters() {
-  const n = ui.moods.size + ui.types.size + (ui.time !== 'any') + (ui.who.length > 1); $('#fb').textContent = ui.words ? 'Готово' : n ? 'Фильтры: ' + n : 'Фильтры';
-  $('#moods').innerHTML = MOODS.map(m => chip(m[0], ui.moods.has(m[0]), 'mood')).join('');
-  $('#types').innerHTML = [['film', 'Фильм'], ['anime', 'Аниме'], ['series', 'Сериал'], ['toon', 'Мультфильм']].map(t => chip(t[1], ui.types.has(t[0]), 'type', t[0])).join('');
-  $('#times').innerHTML = TIMES.slice(1).map(t => chip(t[1], ui.time === t[0], 'time', t[0])).join('');
-  const many = [...Object.values(S.profiles), ...cloud.my.friends.map(f => f.prof)]; $('#whos').innerHTML = many.length > 1 ? many.map(p => chip(p.name, ui.who.includes(p.id), 'who', p.id)).join('') : `<button class="w" data-act="newp">Смотрим вдвоём</button>`;
+  const n = pickBox.count() + (ui.who.length > 1); $('#fb').textContent = ui.words ? 'Готово' : n ? 'Фильтры: ' + n : 'Фильтры'; pickBox.draw();
 }
 async function drawResults(scroll) {
   const c = context(); if (c.like) { const id = c.like.id; if (!kins.has(id)) { await kin8(id); if (context().like?.id !== id) return; } c.near = kins.get(id).map(i => i.slice(1)); }
   const same = x => [x.t, x.o].some(t => words(t).join(' ') === words(ui.text).join(' ')), hit = c.like ? {} : man(ui.text); ui.man = hit.who; ui.alt = hit.alt; if (ui.man) return drawMan(scroll);
-  const ps = ui.who.map(P), ms = ui.who.map(i => M(i)), list = rank(cat, ms, ps, c, ui.hidden); cur = three(list, ms); at = 0; all = list.length; ui.got = c.got.join(', '); ui.named = ui.text.trim().length > 1 && !c.like ? byName(cat, ui.text, { soft: !ui.got, top: 3 }) : []; if (ui.got && ui.named.length) ui.named = ui.named.filter(same); await present(scroll);
+  const ps = ui.who.map(P), ms = ui.who.map(i => M(i)), list = rank(cat, ms, ps, c, ui.hidden); cur = three(list, ms); at = 0; all = list.length; ui.got = c.got.join(', '); ui.named = ui.text.trim().length > 1 && !c.like ? byName(shelf(), ui.text, { soft: !ui.got, top: 3 }) : []; if (ui.got && ui.named.length) ui.named = ui.named.filter(same); await present(scroll);
 }
 // имя в запросе: «Нолан», «комедии с Керри». Показываем лучшее для тебя из его работ, остальные слова работают как обычно
 const man = text => {
-  if (text.trim().length < 3 || !people.ready()) return {}; const w = words(text), full = w.join(' '), T = byName(cat, text, { soft: false, top: 30 }).filter(x => [x.t, x.o, ...(x.a || [])].some(t => { const n = words(t); return w.every(q => n.some(m => m === q || (q.length > 3 && m.startsWith(q)))); })), h = people.find(text, t => parse(t, []).got.length > 0, T.length > 0); if (!h) return {};
+  if (text.trim().length < 3 || !people.ready()) return {}; const w = words(text), full = w.join(' '), T = byName(shelf(), text, { soft: false, top: 30 }).filter(x => [x.t, x.o, ...(x.a || [])].some(t => { const n = words(t); return w.every(q => n.some(m => m === q || (q.length > 3 && m.startsWith(q)))); })), h = people.find(text, t => parse(t, []).got.length > 0, T.length > 0); if (!h) return {};
   const title = T.some(x => [x.t, x.o].some(t => words(t).join(' ') === full)) || (!h.full && T.length && (h.all[0].i > 1500 || T.some(x => x.pop > 45))); return title ? { alt: h } : { who: h }; // «Гарри Поттер» — это фильм, а не Моника Поттер
 };
 async function drawMan(scroll) {
@@ -129,11 +153,15 @@ function facts(x, ps, chances) {
 }
 const manLine = h => `<p class="got"><b>${esc(h.all[0].name)}</b>${people.role(h.all[0]) ? ', ' + people.role(h.all[0]) : ''}${ui.got ? '. Ещё понял: ' + esc(ui.got) : ''}. <button class="txt" data-act="person" data-v="${h.all[0].i}">Все работы: ${h.all[0].n}</button>${h.all.slice(1, 3).map(p => ` <button class="txt" data-act="whoq" data-v="${p.i}">${esc(p.name)}</button>`).join('')}</p>`;
 const picking = () => { const e = $('#res'); e?.classList.toggle('fil', !!ui.words && cur.length > 0); e?.classList.toggle('dim', !!ui.words || (ui.text && ui.named?.length > 0) || !cur.length); }; // пока выбирают фильтры, описание не мешает: внизу видно, что нашлось
+// выбранные в фильтре люди: одной строкой, со ссылкой на все их работы
+const crewed = () => people.ready() ? [...new Set([...chosen(ui.on, 'dir'), ...chosen(ui.on, 'cast')])] : [];
+const crewLine = () => { const L = crewed(); return L.length && !ui.words ? `<p class="got"><b>${esc(L.map(p => p.name).join(' и '))}.</b> ${L.slice(0, 2).map(p => `<button class="txt" data-act="person" data-v="${p.i}">${L.length > 1 ? esc(p.name.split(' ').at(-1)) + ', все' : 'Все'} работы: ${p.n}</button>`).join(' ')}</p>` : ''; };
+const spare = () => pickBox.tags().slice(0, 8).map(([k, v, t]) => { pickBox.off(k, v); const n = pickEnv.pool('').length; pickBox.off(k, v); return [k, v, t, n]; }).filter(a => a[3]).sort((a, b) => b[3] - a[3]).slice(0, 3);
 async function drawShow() {
   picking();
-  const q = cur[at], box = $('#show'), pals = ui.who.filter(i => i !== ui.me).map(i => P(i).name), got = (pals.length ? `<p class="got duo"><b>Вместе: ты и ${esc(pals.join(', '))}.</b> <button class="txt" data-act="solo">Только для меня</button></p>` : '') + (ui.man ? manLine(ui.man) : ui.text ? (ui.named.length ? `<div class="named"><p>${ui.named.length > 1 ? 'Нашёл по названию:' : 'Вот он:'}${ui.alt ? ' ' + ui.alt.all.slice(0, 2).map(p => `<button class="txt" data-act="person" data-v="${p.i}">${esc(p.name)}</button>`).join(' ') : ''}</p><div class="nms">${ui.named.map(x => { const r = P().ratings[x.id]?.s; return `<button class="nm" data-act="title" data-v="${x.id}" data-still="${x.id}">${scene(x, 'small')}<span><b>${esc(noYear(x.t))}</b><small>${[x.y, kindName(x), r ? 'твоя оценка ' + mark(r) : watched(P(), x.id) ? 'ты смотрел' : ''].filter(Boolean).join(', ')}</small></span></button>`; }).join('')}</div></div>` : '') + `<p class="got">${ui.named.length && !ui.got ? 'А по твоему вкусу:' : ui.got ? 'Понял так: ' + esc(ui.got) : 'Не разобрал запрос, показываю по твоему вкусу. Попробуй словами: умное, без романтики, как «Наруто».'}</p>` : '');
+  const q = cur[at], box = $('#show'), pals = ui.who.filter(i => i !== ui.me).map(i => P(i).name), got = (pals.length ? `<p class="got duo"><b>Вместе: ты и ${esc(pals.join(', '))}.</b> <button class="txt" data-act="solo">Только для меня</button></p>` : '') + crewLine() + (ui.man ? manLine(ui.man) : ui.text ? (ui.named.length ? `<div class="named"><p>${ui.named.length > 1 ? 'Нашёл по названию:' : 'Вот он:'}${ui.alt ? ' ' + ui.alt.all.slice(0, 2).map(p => `<button class="txt" data-act="person" data-v="${p.i}">${esc(p.name)}</button>`).join(' ') : ''}</p><div class="nms">${ui.named.map(x => { const r = P().ratings[x.id]?.s; return `<button class="nm" data-act="title" data-v="${x.id}" data-still="${x.id}">${scene(x, 'small')}<span><b>${esc(noYear(x.t))}</b><small>${[x.y, kindName(x), r ? 'твоя оценка ' + mark(r) : watched(P(), x.id) ? 'ты смотрел' : ''].filter(Boolean).join(', ')}</small></span></button>`; }).join('')}</div></div>` : '') + `<p class="got">${ui.named.length && !ui.got ? 'А по твоему вкусу:' : ui.got ? 'Понял так: ' + esc(ui.got) : 'Не разобрал запрос, показываю по твоему вкусу. Попробуй словами: умное, без романтики, как «Наруто».'}</p>` : '');
   if (!q && ui.man) { box.innerHTML = `${got}<h1 class="lock" id="lock">Нового нет</h1><p class="pt">${ui.got ? 'Под такие условия у этого человека ничего не нашлось.' : 'Остальное ты уже видел или это продолжения. Весь список по кнопке выше.'}</p>`; $('#big').innerHTML = ''; $('#tabs3').innerHTML = ''; paint(document.body, { f: '#111', i: '#fff', p: '#fff' }); return lockup(); }
-  if (!q) { box.innerHTML = `${got}<h1 class="lock" id="lock">Пусто</h1><p class="pt">Под такой запрос ничего нет${ui.hidden.size ? ', либо всё уже показал' : ''}.</p><div class="acts">${cta('Сбросить условия', 'reset')}</div>`; $('#big').innerHTML = ''; $('#tabs3').innerHTML = ''; paint(document.body, { f: '#111', i: '#fff', p: '#fff' }); return lockup(); }
+  if (!q) { const free = spare(); box.innerHTML = `${got}<h1 class="lock" id="lock">Пусто</h1><p class="pt">${ui.hidden.size ? 'Всё, что подходило, уже показал.' : crewed().length ? 'Остальное с этими людьми ты уже видел или под условия не подходит.' : 'Вместе эти условия ничего не дают.'}</p><div class="acts">${free.map(([k, v, t, n]) => `<button class="go alt" data-act="pfx" data-v="${esc(k + '|' + v)}">Убрать «${esc(t)}»: ${n}</button>`).join('')}${cta('Сбросить всё', 'reset')}</div>`; $('#big').innerHTML = ''; $('#tabs3').innerHTML = ''; paint(document.body, { f: '#111', i: '#fff', p: '#fff' }); return lockup(); }
   const x = q.x, ps = ui.who.map(P), w = why(x, M(ui.who[0]), byId), long = x.t.length > 34 && x.t.includes(': '), main = long ? x.t.slice(0, x.t.indexOf(': ')) : noYear(x.t), c = await tone(x); if (q !== cur[at] || !$('#show')) return;
   paint(document.body, c); $('#res').style.setProperty('--k', c.k); $('meta[name="theme-color"]').content = c.f;
   const big = main.length > 26 ? 'l3' : main.length > 13 ? 'l2' : '';
@@ -155,13 +183,13 @@ const cap1 = t => t[0].toUpperCase() + t.slice(1);
 // Длинное название или низкое окно: сначала прячем описание, потом мельчим название, чтобы кнопки остались на экране
 const shade = () => { const r = $('#res'), s = $('#show'); if (r && s) r.style.setProperty('--t', Math.round(r.getBoundingClientRect().bottom - s.getBoundingClientRect().top) + 'px'); };
 async function lockup() {
-  const e = $('#lock'), box = $('#show'); if (!e || !e.clientWidth) return; try { await document.fonts.load('700 60px Jost', 'Яй'); } catch {} if (!e.isConnected) return;
+  const e = $('#lock'), box = $('#show'); if (!e || !e.clientWidth) return; try { await Promise.race([document.fonts.load('700 60px Jost', 'Яй'), new Promise(r => setTimeout(r, 400))]); } catch {} if (!e.isConnected) return; // шрифт может и не прийти: меряем тем, что есть
   const nope = $('#nope'), over = () => document.documentElement.scrollHeight - innerHeight - (nope && !nope.hidden ? nope.offsetHeight : 0) > 1; box.classList.remove('tight'); e.style.fontSize = '';
   let s = parseFloat(getComputedStyle(e).fontSize); const s0 = s, cut = k => { while ((over() || e.scrollWidth > box.clientWidth) && s > s0 * k && s > 25) e.style.fontSize = (s *= .94) + 'px'; }; if (ui.words) return;
   cut(.74); if (over()) { box.classList.add('tight'); cut(.5); }
   shade();
 }
-let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(lockup, 120); });
+let rz; const refit = () => { clearTimeout(rz); rz = setTimeout(lockup, 120); }; addEventListener('resize', refit); document.fonts.addEventListener('loadingdone', refit); // шрифт пришёл позже — название перемеряем
 const step = d => { if (cur.length) { at = (at + d + cur.length) % cur.length; drawShow(); } };
 addEventListener('keydown', e => { if (view() === 'pick' && !sheet.open && !e.target.matches('input')) { if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1); } });
 let sx = null, sy; addEventListener('touchstart', e => { sx = e.target.closest('#res') && !e.target.closest('.req, .ws, .nm') ? e.touches[0].clientX : null; sy = e.touches[0].clientY; }, { passive: true }); addEventListener('touchend', e => { if (sx === null) return; const d = e.changedTouches[0].clientX - sx; if (Math.abs(d) > 50 && Math.abs(e.changedTouches[0].clientY - sy) < 60) step(d < 0 ? 1 : -1); });
@@ -171,36 +199,56 @@ const CAT0 = () => ({ q: '', on: { mine: { new: 1 } }, sort: [['p', -1]] });
 ui.cat = { ...CAT0(), ...(ls.get('cat2', null) || (t => t ? { on: { mine: { new: 1 }, type: t } } : {})(ls.get('cat', {}).on?.type)), q: '' }; let found = [], shown = 0;
 const joint = ps => ps.length > 1 ? .7 * Math.min(...ps) + .3 * ps.reduce((a, b) => a + b) / ps.length : ps[0];
 const ctx = asked => { const ms = ui.who.map(i => M(i)), ps = ui.who.map(P); ms.forEach(m => m.warm(cat)); const st = stories(cat, ps); return { told: x => st.has(x.fam), ban: x => banned(x, ps, asked), now: new Date().getFullYear(), p: x => joint(ms.map(m => m.predict(x).p)), sd: x => ms[0].predict(x).sd, seen: x => ps.some(p => watched(p, x.id)), watch: x => ps.some(p => p.watch[x.id]), skip: x => ps.some(p => p.skip[x.id] && p.skip[x.id].why !== 'seen'), mine: x => P().ratings[x.id]?.s || null }; };
+const typeOf = () => { const e = Object.entries(ui.cat.on.type || {}).filter(q => q[1]); return e.length === 1 && e[0][1] > 0 ? e[0][0] : ''; };
+const catCtx = () => ctx(new Set(Object.keys(ui.cat.on.type || {}))), asks = () => Object.values(ui.cat.on.from || {}).some(v => v > 0) || ui.cat.on.mine?.seen;
+const catEnv = { on: () => ui.cat.on, ctx: catCtx, liked, byId: () => byId, pool: skip => { const on = skip ? { ...ui.cat.on, [skip]: undefined } : ui.cat.on, who = folk(on), c = catCtx(), ask = asks(); return cat.filter(x => (ask || !c.ban(x)) && pass(x, on, c) && (!who || who(x))); } };
+const catBox = box({ id: 'c', esc, host: () => $('#cfields'), change: () => drawCat(true), fields: () => { const E = catEnv, st = ui.cat, ty = typeOf(), ways = i => [...WAYS, ...MOODWAYS].filter(w => !i || w[1] !== st.sort[0][0]).map(w => [w[1] + '~' + w[2], w[0], st.sort[i]?.[0] === w[1] && st.sort[i][1] === w[2]]), heads = Object.fromEntries(MOODWAYS.map(w => [w[1] + '~' + w[2], 'По настроению']));
+  const way = i => v => { const [k, d] = v.split('~'); if (i && st.sort[1]?.[0] === k && st.sort[1][1] === +d) st.sort.length = 1; else st.sort[i] = [k, +d]; if (!i && st.sort[1]?.[0] === k) st.sort.length = 1; if (k === 'mine') st.on.mine = { seen: 1 }; };
+  return [choice('sort', 'Сначала', () => ways(0), way(0), { always: true, heads }), group(E, 'genre', 'Жанр', { any: 'Любой' }), ty === 'anime' ? null : person(E, 'cast', 'Актёр'), person(E, 'dir', 'Режиссёр'), group(E, 'year', 'Год', { any: 'Любой' }), group(E, 'rate', 'Оценка зрителей', { any: 'Любая', one: 1 }),
+    group(E, 'from', 'Страна', { any: 'Любая', fine: 1 }), group(E, 'len', 'Длина', { any: 'Любая', fine: 1 }), group(E, 'feel', 'По ощущению', { any: 'Любое', fine: 1 }), group(E, 'go', 'Когда цепляет', { fine: 1 }), group(E, 'who', 'Герои', { fine: 1 }), group(E, 'fame', 'Известность', { fine: 1 }), group(E, 'dub', 'Озвучка', { any: 'Любая', fine: 1 }), minus(E, 'no', 'Чего не надо', NOTS, { fine: 1 }), group(E, 'mine', 'Показывать', { must: 'new', fine: 1 }), choice('sort2', 'А потом', () => ways(1), way(1), { always: true, any: 'Неважно', heads, fine: 1 })]; } });
+// пока ничего не выбрано — полки, которые листаются вправо; выбрал условие или нажал «Все» — один список
+const listing = () => !!(ui.cat.q.trim() || ui.cat.list || catBox.count() || ui.cat.sort.length > 1 || ui.cat.sort[0][0] !== 'p');
 function viewCat() {
-  ui.so = null;
-  app.innerHTML = `<section class="page cat"><form class="ask find" data-form="cat"><input id="cq" value="${esc(ui.cat.q)}" autocomplete="off" enterkeyhint="search" placeholder="Название, режиссёр или актёр" aria-label="Поиск по названию, режиссёру или актёру"></form>
-    <div class="ws secs" id="secs"></div><div class="ctls" id="ctls"></div><div class="spick" id="spick" hidden></div><div class="filters" id="filters" hidden></div><div class="foundbar" id="fbar"></div><div class="shelf" id="wall"></div><div id="end"></div></section>`;
+  app.innerHTML = `<section class="page cat"><div class="chead"><div class="ws secs" id="secs"></div><form class="ask" data-form="cat"><input id="cq" value="${esc(ui.cat.q)}" autocomplete="off" enterkeyhint="search" placeholder="Название, режиссёр или актёр" aria-label="Поиск по названию, режиссёру или актёру"><button type="button" data-act="cfil" id="cfb"></button><div class="dd hint" hidden></div></form></div>
+    <div class="words" id="cfields"></div><div class="foundbar" id="fbar"></div><div id="rows"></div><div class="shelf" id="wall"></div><div id="end"></div></section>`;
+  if (needPeople(ui.cat.on) && !people.ready()) people.load().then(() => { if (view() === 'cat') drawCat(true); });
   drawCat(true); new IntersectionObserver(e => { if (e.some(q => q.isIntersecting)) moreCat(); }, { rootMargin: '900px' }).observe($('#end'));
 }
-// «Сначала …»: одно нажатие — и готово. Второе условие есть, но спрятано внутрь
-function drawPick() {
-  const e = $('#spick'), i = ui.so ?? null, st = ui.cat.sort; e.hidden = i === null; if (e.hidden) { e.innerHTML = ''; return; }
-  const row = L => `<div class="ws">${L.filter(w => !i || w[1] !== st[0][0]).map(w => chip(w[0], st[i]?.[0] === w[1] && st[i][1] === w[2], 'spick', w[1] + '|' + w[2])).join('')}</div>`;
-  e.innerHTML = `<h3>${i ? 'Потом' : 'Сначала'}</h3>${row(WAYS)}<h3>По настроению</h3>${row(MOODWAYS)}<div class="acts">${i ? `${st[1] ? '<button class="txt" data-act="sdel">Убрать второе условие</button>' : ''}` : `<button class="txt" data-act="sopen" data-v="1">${st[1] ? 'Второе условие: ' + wayName(st[1]) : 'Добавить второе условие'}</button>`}<button class="txt" data-act="sopen" data-v="${i}">Закрыть</button></div>`;
+// Полки: одна мысль на строку, тайтл встречается один раз. Порядок — от того, что человек чаще смотрит и что ему скорее зайдёт
+const MANY = { Комедия: 'Комедии', Драма: 'Драмы', Боевик: 'Боевики', Триллер: 'Триллеры', Детектив: 'Детективы', Криминал: 'Про криминал', Мелодрама: 'Мелодрамы', История: 'Исторические', Военное: 'Про войну', Спорт: 'Про спорт', Медицина: 'Про врачей', Школа: 'Про школу', Музыка: 'Про музыку', Семейное: 'Для всей семьи', Супергерои: 'Про супергероев' };
+let shelves = { k: '', L: [] };
+function racks(type) {
+  const key = [type, S.rev, ui.me, ui.who.join(), cat.length].join('|'); if (shelves.k === key) return shelves.L;
+  const c = ctx(new Set(type ? [type] : [])), base = cat.filter(x => !x.pre && !x.rec && (!type || kind(x) === type) && !c.seen(x) && !c.told(x) && !c.ban(x) && !c.skip(x) && !c.watch(x)), chance = new Map(base.map(x => [x, c.p(x)])), by = l => l.sort((a, b) => chance.get(b) - chance.get(a)), used = new Set(), R = [];
+  const add = (t, f, on, pre) => { const all = pre || base.filter(f), l = by(all.filter(x => !used.has(x))).slice(0, 18); if (l.length < 6) return; l.forEach(x => used.add(x)); R.push({ t, on, l: l.map(x => [x, chance.get(x)]), n: pre ? base.length : all.length }); }, G = (g, k) => GROUPS.find(q => q.id === g).o.find(o => o[0] === k)[2], now = q => G('year', 'now')(q, c);
+  if (!type) {
+    const n = {}; for (const i of Object.keys(P().ratings)) { const x = byId.get(i); if (x) n[kind(x)] = (n[kind(x)] || 0) + 1; } const K = GROUPS[0].o.slice().sort((a, b) => (n[b[0]] || 0) - (n[a[0]] || 0)), top = K.flatMap(k => by(base.filter(x => kind(x) === k[0])).slice(0, 5));
+    add('Скорее всего зайдёт', null, {}, top); for (const [k, t] of K) add(t, x => kind(x) === k, { type: { [k]: 1 } }); add('Новинки', now, { year: { now: 1 } }); add('Хорошее, о чём мало кто знает', x => G('fame', 'rare')(x) && (x.im || x.sc) >= 7.3, { fame: { rare: 1 }, rate: { r70: 1 } });
+  } else {
+    add('Скорее всего зайдёт', () => true, {}); add('Новинки', now, { year: { now: 1 } });
+    const g = GROUPS.find(q => q.id === 'genre').o.map(o => { const l = base.filter(o[2]); return [o, l.length, by(l.slice()).slice(0, 18).reduce((a, x) => a + chance.get(x), 0) / 18]; }).filter(a => a[1] >= 30).sort((a, b) => b[2] - a[2]).slice(0, 8);
+    for (const [o] of g) add(MANY[o[0]] || o[0], o[2], { genre: { [o[0]]: 1 } }); add('Хорошее, о чём мало кто знает', x => G('fame', 'rare')(x) && (x.im || x.sc) >= 7.3, { fame: { rare: 1 }, rate: { r70: 1 } });
+  }
+  shelves = { k: key, L: R }; return R;
 }
+const plate = (x, p) => `<button class="pl" data-act="title" data-v="${x.id}">${poster(x)}<span><b>${pct(p)}%</b> ${esc(noYear(x.t))}</span></button>`;
+function drawRacks(type) {
+  const L = racks(type), kd = x => esc(x.toLowerCase()); $('#fbar').hidden = true; $('#wall').innerHTML = ''; found = []; shown = 0;
+  $('#rows').innerHTML = L.map((r, i) => `<section class="row" data-row="c${i}"><h3><button data-act="shelf" data-v="${i}" aria-label="${esc(r.t)}: показать все">${esc(r.t)} <small>все ${r.n.toLocaleString('ru')}</small></button><span><button data-act="slide" data-v="c${i}|-1" aria-label="Листать назад" disabled>${ARROW}</button><button data-act="slide" data-v="c${i}|1" aria-label="Листать вперёд">${ARROW}</button></span></h3><div class="pls">${r.l.map(a => plate(...a)).join('')}</div></section>`).join(''); rackEnds();
+}
+const rackEnds = e => (e ? [e] : [...app.querySelectorAll('.pls')]).forEach(e => { const [a, b] = e.parentNode.querySelectorAll('h3 span button'), max = e.scrollWidth - e.clientWidth; a.disabled = e.scrollLeft < 4; b.disabled = e.scrollLeft > max - 4; });
+app.addEventListener('scroll', e => { if (e.target.matches?.('.pls')) rackEnds(e.target); }, { capture: true, passive: true }); addEventListener('resize', () => rackEnds());
 const NOUN = { film: ['фильм', 'фильма', 'фильмов'], anime: ['аниме', 'аниме', 'аниме'], series: ['сериал', 'сериала', 'сериалов'], toon: ['мультфильм', 'мультфильма', 'мультфильмов'], '': ['вариант', 'варианта', 'вариантов'] };
 const MINE = { new: n => n % 10 === 1 && n % 100 !== 11 ? ', который ты не смотрел' : ', которые ты не смотрел', seen: () => ' из просмотренного', more: () => ' из продолжений виденного', watch: () => ' — смотришь сейчас', skip: () => ' из отложенного' };
 function drawCat(controls) {
-  const st = ui.cat, c = ctx(new Set(Object.keys(st.on.type || {}))); const { who, alt } = man(st.q);
-  if (who) { const ids = new Set(people.works(who.all[0])), l = query(cat.filter(x => ids.has(x.id)), { ...st, q: '', on: { ...st.on, mine: {} } }, { ...c, ban: null }); found = [...l.filter(x => !c.seen(x)), ...l.filter(c.seen)]; } else found = query(cat, st, c);
-  const wide = !!st.q.trim(); shown = 0; ls.set('cat2', { on: st.on, sort: st.sort });
-  const ty = Object.entries(st.on.type || {}).filter(e => e[1]), type = ty.length === 1 && ty[0][1] > 0 ? ty[0][0] : '', mine = Object.keys(st.on.mine || {}).find(k => st.on.mine[k] > 0), n = count({ ...st.on, type: {}, mine: {} }), num = k => k.toLocaleString('ru');
-  if (controls) {
-    $('#secs').innerHTML = [['', 'Всё'], ...GROUPS[0].o].map(o => chip(o[1], type === o[0], 'sec', o[0])).join('');
-    $('#ctls').innerHTML = `<button class="ctl" id="sortb" data-act="sopen" data-v="0" aria-expanded="${ui.so != null}" aria-controls="spick"><span>Сначала</span> ${wayName(st.sort[0])}${st.sort[1] ? `, <span>потом</span> ${wayName(st.sort[1])}` : ''}</button><button class="ctl" data-act="cfil" aria-expanded="${!!ui.cfil}" aria-controls="filters">Фильтры${n ? ': ' + n : ''}</button>`; drawPick();
-    const ok = useful(cat, type, c), e = $('#filters'); e.hidden = !ui.cfil;
-    const grp = g => { const o = g.r.filter(([k, q]) => ok.has(k + '|' + q[0]) || st.on[k]?.[q[0]]); return o.length < 2 && !o.some(([k, q]) => st.on[k]?.[q[0]]) ? '' : `<div class="fg"><h3>${g.t}</h3><div class="ws">${o.map(([k, q]) => { const v = st.on[k]?.[q[0]]; return chip(q[1], g.minus ? v < 0 : v > 0, 'cf', `${k}|${q[0]}${g.minus ? '|-' : ''}`); }).join('')}</div></div>`; };
-    e.innerHTML = ui.cfil ? PANEL.filter(g => !g.fine).map(grp).join('') + `<button class="txt fine" data-act="cfine" aria-expanded="${!!ui.fine}">${ui.fine ? 'Свернуть тонкую настройку' : 'Тонкая настройка: ощущения, герои, озвучка, чего не надо'}</button>` + (ui.fine ? PANEL.filter(g => g.fine).map(grp).join('') : '') + '<div class="cshow"><button class="go" data-act="cfil" id="cshow"></button></div>' : '';
-  }
-  if ($('#cshow')) $('#cshow').textContent = found.length ? 'Показать ' + num(found.length) : 'Ничего нет';
-  const on = GROUPS.flatMap(g => g.id === 'type' || g.id === 'mine' ? [] : g.o.filter(o => st.on[g.id]?.[o[0]]).map(o => `<button class="tag" data-act="cfx" data-v="${g.id}|${o[0]}" aria-label="Убрать условие ${esc(o[1])}">${st.on[g.id][o[0]] < 0 ? 'без: ' : ''}${o[1].toLowerCase()} ×</button>`)).join(''), w = NOUN[type], k = found.length;
-  $('#fbar').innerHTML = who ? `<p><b class="nmb">${esc(who.all[0].name)}</b> ${[people.role(who.all[0]), pl(k, 'работа', 'работы', 'работ')].filter(Boolean).join(', ')}</p>${who.all.slice(1, 4).map(p => `<button class="txt" data-act="catq" data-v="${p.i}">${esc(p.name)}</button>`).join('')}` : wide ? k ? `<p><b>${num(k)}</b> по названию, во всей базе</p>${(alt?.all || []).slice(0, 2).map(p => `<button class="txt" data-act="person" data-v="${p.i}">${esc(p.name)}</button>`).join('')}` : '' : `<p><b>${num(k)}</b> ${pl(k, ...w).replace(/^\d+ /, '')}${mine ? MINE[mine](k) : ''}</p>${on}${k > 1 ? '<button class="txt" data-act="lucky">Выбери за меня</button>' : ''}${n || st.sort.length > 1 || mine !== 'new' ? '<button class="txt" data-act="creset">Сбросить</button>' : ''}`;
-  $('#wall').innerHTML = found.length ? '' : `<p class="none">${st.q.trim() ? 'Ни названия, ни человека с таким именем в базе нет. Фильм или сериал можно добавить на экране «Оценки».' : 'Под такое сочетание ничего нет. Убери одно из условий.'}</p>`; moreCat();
+  const st = ui.cat, c = catCtx(), type = typeOf(), { who, alt } = man(st.q), wide = !!st.q.trim(), num = k => k.toLocaleString('ru'), list = listing(); ls.set('cat2', { on: st.on, sort: st.sort });
+  if (controls) { $('#secs').innerHTML = [['', 'Всё'], ...GROUPS[0].o].map(o => chip(o[1], type === o[0], 'sec', o[0])).join(''); $('#cfields').classList.toggle('on', !!ui.cfil); if (ui.cfil) catBox.draw(); }
+  const n = catBox.count(), b = $('#cfb'); b.textContent = ui.cfil ? 'Готово' : n ? 'Фильтры: ' + n : 'Фильтры'; b.setAttribute('aria-expanded', !!ui.cfil);
+  if (!list) return drawRacks(type); $('#rows').innerHTML = ''; $('#fbar').hidden = false;
+  if (who) { const ids = new Set(people.works(who.all[0])), l = query(cat.filter(x => ids.has(x.id)), { ...st, q: '', on: { ...st.on, mine: {} } }, { ...c, ban: null }); found = [...l.filter(x => !c.seen(x)), ...l.filter(c.seen)]; } else { const f = wide ? null : folk(st.on); found = query(wide ? shelf() : f ? cat.filter(f) : cat, st, c); } shown = 0;
+  const mine = Object.keys(st.on.mine || {}).find(k => st.on.mine[k] > 0), on = ui.cfil ? '' : catBox.tags().map(([k, v, t]) => `<button class="tag" data-act="cfx" data-v="${esc(k + '|' + v)}" aria-label="Убрать условие ${esc(t)}">${esc(['cast', 'dir'].includes(k) ? t : t.toLowerCase())} ×</button>`).join(''), w = NOUN[type], k = found.length, back = '<button class="txt" data-act="creset">К полкам</button>';
+  $('#fbar').innerHTML = who ? `<p><b class="nmb">${esc(who.all[0].name)}</b> ${[people.role(who.all[0]), pl(k, 'работа', 'работы', 'работ')].filter(Boolean).join(', ')}</p>${who.all.slice(1, 4).map(p => `<button class="txt" data-act="catq" data-v="${p.i}">${esc(p.name)}</button>`).join('')}${back}` : wide ? `${k ? `<p><b>${num(k)}</b> по названию, во всей базе</p>` : ''}${k ? (alt?.all || []).slice(0, 2).map(p => `<button class="txt" data-act="person" data-v="${p.i}">${esc(p.name)}</button>`).join('') : ''}${back}` : `<p><b>${num(k)}</b> ${pl(k, ...w).replace(/^\d+ /, '')}${mine ? MINE[mine](k) : ''}</p>${on}${ui.cfil ? '' : `<button class="txt" data-act="csort">Сначала ${wayName(st.sort[0])}</button>`}${k > 1 ? '<button class="txt" data-act="lucky">Выбери за меня</button>' : ''}${back}`;
+  $('#wall').innerHTML = found.length ? '' : `<p class="none">${wide ? 'Ни названия, ни человека с таким именем в базе нет. Фильм или сериал можно добавить на экране «Оценки».' : 'Под такое сочетание ничего нет. Убери одно из условий.'}</p>`; moreCat();
 }
 function moreCat() {
   const w = $('#wall'); if (!w || shown >= found.length) return; const c = ctx(), part = found.slice(shown, shown += 48), t = document.createElement('template');
@@ -229,13 +277,32 @@ function openTitle(id) {
   const x = byId.get(id), c = ctx(), ps = ui.who.map(P), r = P().ratings[id], seen = watched(P(), id), kin = x.fam && Object.entries(P().ratings).map(([i, q]) => ({ id: i, s: q.s, t: byId.get(i)?.t, f: byId.get(i)?.fam })).find(q => q.f === x.fam && q.s && q.id !== id), head = first(x), L = parts(x); ed = null; open = id;
   const back = behind();
   sheet.innerHTML = `<div class="sh film" data-still="${x.id}"><div class="hero" id="hero"><div class="hd">${back}<button class="x" data-act="close">Закрыть</button></div><div><h2>${esc(noYear(x.t))}</h2>${gist(x)}</div></div><div class="shb"><p class="pt">${esc(x.p || x.d)}</p>${x.rec ? '<p>Это нарезка сериала, лучше смотреть сам сериал.</p>' : ''}${!seen && kin ? `<p>Это та же история, что ${qt(kin.t)}, у тебя ${mark(kin.s)}. Если уже смотрел, отметь.</p>` : x.pre === 'нет' ? '<p>Это продолжение, начала истории в базе нет.</p>' : ''}${!kin && head !== x ? `<p>Это продолжение, начинать с <button class="txt" data-act="title" data-v="${head.id}">${qt(head.t)}</button></p>` : ''}${r?.s ? two(mark(r.s), 'твоя оценка', x) : seen ? two('✓', 'смотрел, без оценки', x) : two(pct(c.p(x)) + '%', ps.length > 2 ? 'зайдёт всем' : ps.length > 1 ? 'зайдёт обоим' : 'зайдёт тебе', x)}
-    <div class="acts">${r?.s ? cta('Изменить оценку', 'rate', id) : seen ? `${cta('Поставить оценку', 'rate', id)}<button class="txt" data-act="unseen" data-v="${id}">Не смотрел</button>` : `${cta('Буду смотреть', 'watch', id)}${cta('Уже смотрел', 'seen', id, 'alt')}<button class="txt" data-act="skip" data-v="${id}|no">Не моё</button>`}${mates.button(id)}</div><div id="adv" class="adv" hidden></div>${mates.extra(id)}
-    <div id="mTop" class="mblk">${card.waiting}</div>
+    <div class="acts"><span id="mGo"></span>${r?.s ? cta('Изменить оценку', 'rate', id) : seen ? `${cta('Поставить оценку', 'rate', id)}<button class="txt" data-act="unseen" data-v="${id}">Не смотрел</button>` : `${cta('Буду смотреть', 'watch', id)}${cta('Уже смотрел', 'seen', id, 'alt')}<button class="txt" data-act="skip" data-v="${id}|no">Не моё</button>`}${mates.button(id)}</div><div id="mPlay" class="mblk"></div><div id="adv" class="adv" hidden></div>${mates.extra(id)}
+    ${seen || L.some(y => watched(P(), y.id)) || stopped(id) ? '<div id="mRem" class="mblk"></div>' : ''}<div id="mTop" class="mblk">${card.waiting}</div><div id="mEps" class="mblk"></div>
     <section class="blk det"><h3>Почему тебе</h3>${facts(x, ps, ps.map((_, i) => M(ui.who[i]).predict(x).p))}</section>
     <div id="mCast" class="mblk"></div>
     ${L.length > 1 ? `<section class="blk"><h3>Вся история по порядку</h3><ol class="parts">${L.map((y, i) => `<li ${i > 5 && y !== x ? 'hidden' : ''} ${y === x ? 'aria-current="true"' : ''}><button data-act="title" data-v="${y.id}">${esc(y.t)}</button><small>${[y.y, kindName(y), P().ratings[y.id]?.s ? 'твоя ' + mark(P().ratings[y.id].s) : watched(P(), y.id) ? 'смотрел' : ''].filter(Boolean).join(', ')}</small></li>`).join('')}</ol>${L.length > 6 ? '<button class="txt" data-act="allparts">Все части: ' + L.length + '</button>' : ''}</section>` : ''}
-    <section class="blk"><h3>Похожее</h3><div class="shelf six" id="mLike"></div></section></div></div>`;
-  $('#hero').prepend(frame(x)); tone(x).then(c => { if (open === x.id) $('#hero')?.style.setProperty('--k', c.k); }); tint(sheet); if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; fill(x); alike(x).then(l => { const e = $('#mLike'); if (open !== x.id || !e) return; e.innerHTML = l.map(([y, why]) => tile(y, P().ratings[y.id], 'title', y.id, why)).join(''); tint(e); });
+    ${seen || L.some(y => watched(P(), y.id)) || stopped(id) ? '' : '<div id="mRem" class="mblk"></div>'}<section class="blk"><h3>Похожее</h3><div id="mBut" class="ws but"></div><div class="shelf six" id="mLike"></div></section></div></div>`;
+  $('#hero').prepend(frame(x)); tone(x).then(c => { if (open === x.id) $('#hero')?.style.setProperty('--k', c.k); }); tint(sheet); if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; fill(x); offer(x); remind.put($('#mRem'), x); worth(x, seen); buts = []; alike(x).then(l => { if (open !== x.id) return; likes = l; drawLikes(l); drawBut(x); });
+}
+// «Похоже, но…»: кнопки меняют то же «Похожее», а не добавляют ещё один ряд
+let buts = [], likes = [];
+const butEnv = x => { const c = ctx(new Set([kind(x)])); return { ok: y => !c.ban(y) && !c.seen(y) && !c.skip(y) && !(y.fam && c.told(y)), p: c.p, kin: (kins.get(x.id) || []).map(i => i.slice(1)) }; };
+const drawLikes = l => { const e = $('#mLike'); if (!e) return; e.innerHTML = l.map(([y, why]) => tile(y, P().ratings[y.id], 'title', y.id, why)).join(''); tint(e); };
+function drawBut(x) {
+  const e = $('#mBut'), o = butEnv(x); if (!e) return; const can = offers(x, cat, o); if (!can.length) return e.remove();
+  e.innerHTML = '<span>Похоже, но</span>' + WANTS.filter(w => can.includes(w[0])).map(w => `<button class="w" data-act="but" data-v="${w[0]}" aria-pressed="${buts.includes(w[0])}" ${!buts.includes(w[0]) && buts.length && !nearly(x, [...buts, w[0]], cat, { ...o, p: () => .5, top: 1 }).length ? 'disabled' : ''}>${w[1].toLowerCase()}</button>`).join('');
+}
+async function worth(x, seen) { if (WEB || x.film) return; const d = await api('/api/eps/' + x.id).catch(() => null), e = $('#mEps'); if (open !== x.id || !e || !d?.s) return; e.innerHTML = eps.block(x, d, seen); eps.wire(e); }
+// ——— просмотр: плеер грузится по первому нажатию, до этого карточка знает только, есть ли что включить ———
+let film = null, going = null;
+const hush = () => { const b = $('.tvb', sheet); if (b?._was != null) { b.innerHTML = b._was; b.hidden = !b._was; b._was = null; } }; // трейлер и фильм разом не играют
+const cinema = () => going ??= import('./play/player.js').then(m => { film = m.cinema({ esc, pid: () => ui.me, prof: P, write: keep, start: hush }); }).catch(e => { going = null; throw e; });
+const stopped = id => resume(P(), i => i === id)[0];
+new MutationObserver(() => { if (film?.id() && !film.here()) film.stop(); }).observe(sheet, { childList: true });
+async function offer(x) {
+  let L = []; try { L = await sources(x.id); } catch {} const e = $('#mGo'), boss = cloud.my.admin === 'yes' ? `<button class="txt" data-act="srcof" data-v="${x.id}">${L.length ? 'Источники' : 'Добавить источник'}</button>` : ''; if (open !== x.id || !e || film?.id() === x.id) return; if (!L.length) { e.innerHTML = boss; return; } const q = stopped(x.id);
+  sheet.firstElementChild.classList.add('has'); e.innerHTML = cta(!q ? 'Смотреть' : q.ep ? (q.t > 60 ? 'Продолжить: ' : 'Смотреть: ') + epName(q.ep) : q.t > 60 ? 'Продолжить с ' + clock(q.t) : 'Смотреть', 'watchit', x.id) + boss;
 }
 async function fill(x) {
   let d = null; try { d = await info(x.id); } catch {} if (open !== x.id || !$('#mTop')) return; // пока ждали, открыли другое
@@ -299,7 +366,7 @@ function drawShelf() {
 let far = null;
 function drawFound() {
   const box = $('#found'), q = ui.find.trim().toLowerCase().replace(/ё/g, 'е'); if (q.length < 2) { box.innerHTML = ''; return; }
-  const by = man(q).who, loc = by ? people.works(by.all[0]).map(i => byId.get(i)).filter(Boolean).sort((a, b) => !!P().ratings[a.id] - !!P().ratings[b.id] || b.pop - a.pop).slice(0, 36) : byName(cat, q, { top: 12 });
+  const by = man(q).who, loc = by ? people.works(by.all[0]).map(i => byId.get(i)).filter(Boolean).sort((a, b) => !!P().ratings[a.id] - !!P().ratings[b.id] || b.pop - a.pop).slice(0, 36) : byName(shelf(), q, { top: 12 });
   const web = far?.q === ui.find.trim() ? far.items.filter(x => !byId.has(x.id)) : null;
   box.innerHTML = `${by ? `<p><b>${esc(by.all[0].name)}</b>, ${people.role(by.all[0])}. Отметь, что видел.</p>` : ''}${loc.length ? `<div class="shelf">${loc.map(x => tile(x, P().ratings[x.id])).join('')}</div>` : `<p>В базе такого нет.</p>`}${web ? (web.length ? `<h3>Нашёл в сети</h3><div class="shelf">${web.map((x, i) => tile(x, null, 'addweb', i)).join('')}</div>` : `<p>${far.errors.length ? 'Поиск в сети не ответил, попробуй ещё раз.' : 'И в сети не нашёл. Проверь название.'}</p>`) + (far.errors.length && web.length ? '<p class="sub">Один из источников не ответил, список может быть неполным.</p>' : '') : `<button class="go" data-act="far">Искать в сети</button>`}`; tint(box);
 }
@@ -337,18 +404,22 @@ async function openPeople() {
   sheet.innerHTML = `<div class="sh"><button class="x" data-act="close">Закрыть</button><h2>Чей вкус открыт</h2><div class="ws">${Object.values(S.profiles).map(p => chip(p.name, p.id === ui.me, 'me', p.id)).join('')}</div>
     <form class="newp" data-form="newp"><input name="name" maxlength="24" placeholder="Имя нового человека" aria-label="Имя" required><button class="go">Добавить</button></form>
     ${WEB ? '<h3>Перенести или сохранить</h3><p class="sub">Оценки хранятся только в этом браузере. Сохрани копию, чтобы не потерять их или открыть на другом устройстве.</p><div class="acts"><button class="txt" data-act="dump">Сохранить копию</button><label class="txt">Загрузить копию<input type="file" id="rest" accept=".json,application/json" class="off"></label></div><p class="sub">Описания: Википедия (CC BY-SA), Shikimori, TVmaze. Трейлеры: YouTube.</p>' : '<h3>На телефоне</h3><div id="net"><p>Ищу адрес…</p></div>'}</div>`; if (!sheet.open) sheet.showModal(); if (WEB) return;
-  try { const n = await api('/api/net'), e = $('#net'); if (e) e.innerHTML = n.url ? `<div class="qr">${n.qr ? `<img src="/api/qr.png?${Date.now()}" alt="QR-код с адресом сайта">` : ''}<p>Наведи камеру. Телефон должен быть в том же Wi-Fi, а Мак включён.<br><b>${esc(n.url)}</b></p></div>` : '<p>Мак не в сети. Подключись к Wi-Fi и открой это окно снова.</p>'; } catch { const e = $('#net'); if (e) e.innerHTML = '<p>Сервер не ответил.</p>'; }
+  try { const n = await api('/api/net'), e = $('#net'); if (e) e.innerHTML = n.url ? `<div class="qr">${n.qr ? `<img src="/api/qr.png?${Date.now()}" alt="QR-код с адресом сайта">` : ''}<p>Наведи камеру. Телефон должен быть в том же Wi-Fi, а Мак включён.<br><b>${esc(n.url)}</b>${n.num ? `<br>Не открылось? Набери ${esc(n.num)}. Там будет всё, кроме VK Видео.` : ''}</p></div>` : '<p>Мак не в сети. Подключись к Wi-Fi и открой это окно снова.</p>'; } catch { const e = $('#net'); if (e) e.innerHTML = '<p>Сервер не ответил.</p>'; }
 }
 const top3 = () => { const c = { need: {}, types: new Set(), kor: false, like: null, epMax: 0, minMax: 0, time: '' }; const l = rank(cat, [M()], [P()], c, new Set()), out = []; for (const q of l) { if (out.length > 2 || q.p < l[0].p - .12) break; if (!out.some(o => sameTaste(o.x, q.x) > .9)) out.push(q); } return out.length > 2 ? out : l.slice(0, 3); };
 const greet = meet({ sheet, P, M, save, cat: () => cat, byId: () => byId, known: () => known, poster, scene, esc, qt, cta, chip, aspects, meta, tint, toast, say: () => verdict(true), top: top3, pct, done: () => { ui.q = null; ui.delta = ''; if (view() === 'pick') render(); else location.hash = 'pick'; } });
 
 // ——— маршруты и действия ———
-const ahead = premieres({ app, sheet, P, M, byId: () => byId, cat: () => cat, esc, qt, cta, chip, poster, scene, frame, gist, tint, tone, toast, save, pl, live: () => !!P() && view() === 'soon' });
+const ahead = premieres({ app, sheet, P, M, byId: () => byId, cat: () => cat, esc, qt, cta, chip, poster, scene, frame, gist, tint, tone, toast, save, pl, begun: () => begun().map(q => { const x = byId.get(q.id), l = q.t > 15 ? left(q) : ''; return `<button class="sn go-on" data-act="resume" data-v="${x.id}" data-still="${x.id}">${scene(x)}<span><i>${esc(cap1(l || 'с начала'))}</i><b>${esc(noYear(x.t))}</b>${q.ep ? `<small>${epName(q.ep)}</small>` : ''}</span><u style="width:${share(q)}%"></u></button>`; }), live: () => !!P() && view() === 'soon', remind: b => remind.put($('#mRem'), b) });
 const NAV = [['pick', 'Подбор'], ['cat', 'Каталог'], ['soon', 'Скоро'], ['taste', 'Вкус'], ['rated', 'Оценки']];
-const view = () => { const h = location.hash.slice(1); return h === 'me' || NAV.some(n => n[0] === h) ? h : /^u=\w+$/.test(h) ? 'u' : 'pick'; };
+const view = () => { const h = location.hash.slice(1); return h === 'me' || NAV.some(n => n[0] === h) ? h : /^u=\w+$/.test(h) ? 'u' : /^sources(=\w+)?$/.test(h) ? 'src' : 'pick'; };
 const mates = club({ app, sheet, P, M, byId: () => byId, cat: () => cat, esc, qt, chip, cta, poster, tile, tint, toast, pct, pl, kind, render: k => render(k), own: id => own.some(x => x.id === id), open: id => { trail = []; openTitle(id); }, hello: () => greet.open(),
   dress: async x => { const v = location.hash; if (!x) return; const c = await tone(x); if (location.hash === v && ['me', 'u'].includes(view())) paint(document.body, c); }, // страница в цвет любимого
   duo: (me, id) => { ui.me = me; ui.who = [me, id]; ls.set('me', me); ls.set('who', ui.who); act.reset0(); location.hash = 'pick'; } });
+// панель источников: файл скачивается, только когда её открыли или когда источники «только мне» смотрит сам администратор
+let board = null; const desk = () => board ??= import('./panel.js').then(({ panel }) => { const p = panel({ app, cloud, esc, chip, cta, tile, scene, tint, toast, pl, byId: () => byId, shelf, api, WEB, meta, kindName, isExtra: id => extra.some(x => x.id === id), isOwn: id => own.some(x => x.id === id), grown: async (x, id) => { const L = [x || []].flat(), gone = new Set([id || [], L.map(q => q.id)].flat()); grow([...extra.filter(q => !gone.has(q.id)), ...L]); } }); Object.assign(act, p.act); return p; }).catch(e => { board = null; throw e; });
+const boss = () => also(cloud.my.admin === 'yes' ? mine : null), mine = id => desk().then(p => p.mine(id));
+const sources0 = async () => { const h = location.hash; if (!board) app.innerHTML = '<section class="page club"><div class="who"><h1>Источники</h1><p>Открываю…</p></div></section>'; try { const p = await desk(); if (location.hash === h) await p.view(h.slice(9)); } catch (e) { console.warn(e); app.innerHTML = '<section class="page club"><div class="who"><h1>Не открылось</h1><p>Проверь интернет и обнови страницу.</p></div></section>'; } };
 const door = () => { const m = /^#f=([\w-]+)$/.exec(location.hash); if (m) { cloud.invited(m[1]); history.replaceState(null, '', '#me'); } return !!m; }; // пришли по приглашению
 cloud.connect({ prof: id => S.profiles[id], me: () => S.profiles[ui.me], has: id => byId.has(id), custom: () => Object.fromEntries(own.map(x => [x.id, x])),
   use: id => { if (ui.me !== id) { ui.me = id; ui.who = [id]; ls.set('me', id); ls.set('who', ui.who); } }, create: async name => { const r = await api('/api/profile', { name }); setState(await api('/api/state')); return r.pid; },
@@ -356,43 +427,48 @@ cloud.connect({ prof: id => S.profiles[id], me: () => S.profiles[ui.me], has: id
     const add = ops.filter(o => o.c === 'custom' && o.v), set = ops.filter(o => o.c !== 'custom'); for (const o of add) await api('/api/custom', o.v); if (add.length) { S.customRev = undefined; await loadCatalog(); }
     for (let i = 0, part = [], size = 0; i <= set.length; i++) { const n = i < set.length ? JSON.stringify(set[i]).length * 2 : 0; if (part.length && (i === set.length || size + n > 5e4)) { await api('/api/set', { pid, ops: part }); part = []; size = 0; } if (i < set.length) { part.push(set[i]); size += n; } }
     const s = await api('/api/state'); setState(s); if (quiet()) render(true); },
-  changed: () => { for (const k of models.keys()) if (k.startsWith('u:')) models.delete(k); const was = ui.who.join(); crew(); face(); if (ui.who.join() !== was) { ls.set('who', ui.who); if (['pick', 'cat'].includes(view()) && quiet()) render(true); } if (['me', 'u'].includes(view()) && !sheet.open && (cloud.my.state !== 'out' || !app.contains(document.activeElement) || !document.activeElement.matches('input'))) render(true); } });
+  changed: () => { boss(); if (view() === 'src') sources0(); for (const k of models.keys()) if (k.startsWith('u:')) models.delete(k); const was = ui.who.join(); crew(); face(); if (ui.who.join() !== was) { ls.set('who', ui.who); if (['pick', 'cat'].includes(view()) && quiet()) render(true); } if (['me', 'u'].includes(view()) && !sheet.open && (cloud.my.state !== 'out' || !app.contains(document.activeElement) || !document.activeElement.matches('input'))) render(true); } });
 const quiet = () => !sheet.open && !document.activeElement?.matches('input');
 const face = () => { const n = mates.badge(), e = $('#me'); e.innerHTML = `<span${P() ? ` data-s="Я"` : ''}>${esc(P()?.name || (cloud.ON ? 'Войти' : ''))}</span>${n ? `<i aria-label="Новых советов: ${n}">${n}</i>` : ''}`; e.toggleAttribute('data-on', view() === 'me' || view() === 'u'); };
 function render(keep) {
   const y = scrollY, v = view(), w = waiting().length; $('#nav').innerHTML = NAV.map(n => `<a href="#${n[0]}" ${n[0] === v ? 'aria-current="page"' : ''}>${n[1]}${n[0] === 'rated' && w ? `<sup aria-label="ждут оценки: ${w}">${w}</sup>` : ''}</a>`).join('');
   face(); document.body.dataset.v = v; if (v !== 'pick') ['f', 'i', 'p'].forEach(k => document.body.style.removeProperty('--' + k));
   if (v === 'me') { mates.view(); return keep ? scrollTo(0, y) : scrollTo(0, 0); }
+  if (v === 'src') { sources0(); return keep ? undefined : scrollTo(0, 0); }
   if (!ui.me) { app.innerHTML = `<section class="page hi"><h1>Кто смотрит?</h1><p>Назовись и ответь на несколько вопросов. Это пара минут, зато дальше советы будут под тебя.</p><form class="newp" data-form="newp"><input name="name" maxlength="24" placeholder="Твоё имя" aria-label="Имя" required><button class="go">Начать</button></form>${cloud.ON ? '<p>Уже есть кабинет? <button class="txt" data-act="cab">Войти</button></p>' : ''}</section>`; return; }
   ({ pick: viewPick, cat: viewCat, soon: () => ahead.view(), taste: viewTaste, rated: viewRated, u: () => mates.friend(location.hash.slice(3)) })[v](); if (keep) scrollTo(0, y); else scrollTo(0, 0);
 }
 const tog = (set, v) => set.has(v) ? set.delete(v) : set.add(v);
 const act = {
-  mood: v => { tog(ui.moods, v); ui.hidden.clear(); drawFilters(); drawResults(); }, type: v => { tog(ui.types, v); ui.hidden.clear(); drawFilters(); drawResults(); }, time: v => { ui.time = ui.time === v ? 'any' : v; ui.hidden.clear(); drawFilters(); drawResults(); },
+  // выпадающие фильтры: p — «Подбор», c — «Каталог»
+  ff: v => { const [b, k] = v.split('|'); BOX[b].show(k); }, fo: v => { const [b, k, ...r] = v.split('|'); BOX[b].pick(k, r.join('|')); }, ffx: v => { const [b, k] = v.split('|'); BOX[b].clear(k); }, ffm: v => BOX[v].more(), pfx: v => { const [k, ...r] = v.split('|'); pickBox.off(k, r.join('|')); ui.hidden.clear(); drawFilters(); drawResults(); },
+  hp: v => { const p = people.byI(+v), r = people.role(p) === 'в ролях' ? 'cast' : 'dir'; hinted(on => { on[r] = { [people.key(p)]: 1 }; }); }, hg: v => hinted(on => { (on.genre ??= {})[v] = 1; }), hm: v => { ui.moods.add(v); hinted(() => {}); }, ht: v => { hush2(); act.title(v); },
   who: v => { const i = ui.who.indexOf(v); if (i < 0) ui.who.push(v); else if (ui.who.length > 1) ui.who.splice(i, 1); else return toast('Кто-то же должен смотреть'); if (!ui.who.some(k => S.profiles[k])) { ui.who.push(v); return toast('Без тебя подбирать не для кого'); } if (!ui.who.includes(ui.me)) { ui.me = ui.who.find(k => S.profiles[k]); ls.set('me', ui.me); face(); } ui.who.sort((a, b) => (b === ui.me) - (a === ui.me)); ls.set('who', ui.who); ui.hidden.clear(); drawFilters(); drawResults(); },
   me: v => { ui.me = v; ui.who = [v]; ls.set('me', v); ls.set('who', ui.who); ui.q = null; ui.delta = ''; if (sheet.open) sheet.close(); render(); },
-  solo: () => { ui.who = [ui.me]; ls.set('who', ui.who); ui.hidden.clear(); drawFilters(); drawResults(); }, reset0: () => { ui.moods.clear(); ui.types.clear(); ui.time = 'any'; ui.text = ''; ui.hidden.clear(); },
-  more: () => { cur.forEach(r => ui.hidden.add(r.x.id)); drawResults(true); }, reset: () => { ui.moods.clear(); ui.types.clear(); ui.time = 'any'; ui.text = ''; ui.hidden.clear(); $('#q').value = ''; drawFilters(); drawResults(); },
+  solo: () => { ui.who = [ui.me]; ls.set('who', ui.who); ui.hidden.clear(); drawFilters(); drawResults(); }, reset0: () => { ui.moods.clear(); ui.on = {}; ui.text = ''; ui.hidden.clear(); },
+  more: () => { cur.forEach(r => ui.hidden.add(r.x.id)); drawResults(true); }, reset: () => { ui.moods.clear(); ui.on = {}; ui.text = ''; ui.hidden.clear(); $('#q').value = ''; drawFilters(); drawResults(); },
   watch: async v => { for (const w of ui.who.filter(i => S.profiles[i])) { const q = M(w).predict(byId.get(v)); await save([{ c: 'watch', k: v, v: { at: Date.now(), p: +q.p.toFixed(3), m: +q.m.toFixed(2) } }], w); } cloud.mark(v, 'watch'); if (sheet.open) sheet.close(); toast('Приятного! Потом отметь в «Оценках», как оно.'); render(true); },
   unwatch: async v => { await save([{ c: 'watch', k: v, v: null }]); render(true); },
-  tab3: v => { at = +v; drawShow(); }, words: (v, b) => { ui.words = !ui.words; $('.words').classList.toggle('on', ui.words); b.setAttribute('aria-expanded', ui.words); drawFilters(); picking(); lockup(); },
+  tab3: v => { at = +v; drawShow(); }, words: (v, b) => { ui.words = !ui.words; pickBox.shut(); $('#words').classList.toggle('on', ui.words); b.setAttribute('aria-expanded', ui.words); drawFilters(); picking(); lockup(); },
   fold: (v, b) => { const e = document.getElementById(v), on = e.hidden; app.querySelectorAll('.fold').forEach(q => { if (q !== e && q.parentElement === e.parentElement) q.hidden = true; }); e.hidden = !on; document.querySelectorAll('[data-act="fold"]').forEach(q => { const t = document.getElementById(q.dataset.v); if (t) q.setAttribute('aria-expanded', !t.hidden); }); lockup(); if (on) e.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' }); },
-  skip: async v => { const [id, w] = v.split('|'), ops = w === 'dub' ? [{ c: 'nodub', k: id, v: 1 }] : [{ c: 'skip', k: id, v: { why: w === 'no' ? 'no' : 'later', r: w, at: Date.now() } }]; const d = await save(ops); if (w === 'no') cloud.mark(id, 'no'); if (w === 'long') ui.time = ui.time === 'any' ? 'few' : ui.time; toast(d ? 'Учёл. Сдвинулось: ' + d : w === 'dub' ? 'Больше не покажу' : w === 'long' ? 'Показываю покороче' : 'Убрал'); if (sheet.open) sheet.close(); if (view() === 'pick') { drawFilters(); drawResults(); } else render(true); },
-  title: v => { step2(v); openTitle(v); }, back: () => { const v = trail.pop(); v[0] === '@' ? openPerson(people.byI(+v.slice(1))) : openTitle(v); },
+  skip: async v => { const [id, w] = v.split('|'), ops = w === 'dub' ? [{ c: 'nodub', k: id, v: 1 }] : [{ c: 'skip', k: id, v: { why: w === 'no' ? 'no' : 'later', r: w, at: Date.now() } }]; const d = await save(ops); if (w === 'no') cloud.mark(id, 'no'); if (w === 'long' && !ui.on.len) ui.on.len = { m130: 1, s13: 1 }; toast(d ? 'Учёл. Сдвинулось: ' + d : w === 'dub' ? 'Больше не покажу' : w === 'long' ? 'Показываю покороче' : 'Убрал'); if (sheet.open) sheet.close(); if (view() === 'pick') { drawFilters(); drawResults(); } else render(true); },
+  srcof: v => { location.hash = 'sources=' + v; }, title: v => { step2(v); openTitle(v); }, back: () => { const v = trail.pop(); v[0] === '@' ? openPerson(people.byI(+v.slice(1))) : openTitle(v); },
   person: v => { step2('@' + v); openPerson(people.byI(+v)); }, castp: async v => { const [name, id] = v.split('|'), was = open; await people.load(); if (open !== was) return; const p = people.at(name, id); p && p.n > 1 ? act.person(p.i) : toast('Других работ этого человека в базе нет'); },
   whoq: v => { ui.text = $('#q').value = people.byI(+v).name; ui.hidden.clear(); drawResults(); }, catq: v => { ui.cat.q = $('#cq').value = people.byI(+v).name; drawCat(); }, again: v => { $('#mTop').innerHTML = card.waiting; fill(byId.get(v)); },
-  play: v => { const b = $('.tvb', sheet); b.hidden = false; b.innerHTML = card.player(v); b.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' }); },
+  watchit: async v => { const b = $('#mPlay'); let L; try { [L] = await Promise.all([sources(v), cinema()]); } catch {} if (open !== v || !b?.isConnected) return;
+    if (!L?.length) b.innerHTML = `<section class="blk"><p>${L ? 'Источников пока нет.' : 'Плеер не загрузился. Проверь интернет.'}</p>${L ? '' : cta('Попробовать ещё раз', 'watchit', v)}</section>`; else { $('#mGo').innerHTML = ''; film.open(b, byId.get(v), L, stopped(v)?.ep); } b.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' }); },
+  contmove: v => { const e = $('.cts'), w = e.firstElementChild.offsetWidth + 6; e.scrollBy({ left: v * Math.max(1, Math.floor(e.clientWidth / w)) * w, behavior: calm ? 'auto' : 'smooth' }); },
+  film: v => film?.act(v), resume: v => { act.title(v); act.watchit(v); },
+  play: v => { const b = $('.tvb', sheet); film?.pause(); b._was ??= b.innerHTML; b.hidden = false; b.innerHTML = card.player(v); b.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' }); },
+  rem: (v, b) => remind.show(v, b), but: v => { const x = byId.get(open); buts = buts.includes(v) ? buts.filter(k => k !== v) : [...buts, v]; drawBut(x); drawLikes(buts.length ? nearly(x, buts, cat, butEnv(x)) : likes); $(`#mBut [data-v="${v}"]`)?.focus({ preventScroll: true }); },
   open: (v, b) => { const e = document.getElementById(v); e.hidden = !e.hidden; b.setAttribute('aria-expanded', !e.hidden); }, allcast: (v, b) => { b.previousElementSibling.querySelectorAll('[hidden]').forEach(e => e.hidden = false); b.remove(); }, allparts: (v, b) => act.allcast(v, b),
   shot: (v, b) => { const on = b.classList.toggle('on'); if (on) b.firstElementChild.src = v; b.scrollIntoView({ block: 'nearest', inline: 'start', behavior: calm ? 'auto' : 'smooth' }); },
   seen: async v => { await save([{ c: 'skip', k: v, v: { why: 'seen', r: 'seen', at: Date.now() } }, { c: 'watch', k: v, v: null }]); openRate(v); ed.seen = true; }, unseen: async v => { ed = null; await save([{ c: 'skip', k: v, v: null }]); sheet.close(); toast('Вернул: ты это не смотрел'); render(true); },
   ban: async (v, b) => { const on = b.getAttribute('aria-pressed') !== 'true'; await save([{ c: 'meta', k: v, v: on ? 1 : null }]); b.setAttribute('aria-pressed', on); toast(on ? 'Больше не предлагаю' : 'Снова предлагаю'); },
-  cfil: () => { ui.cfil = !ui.cfil; ui.so = null; drawCat(true); if (!ui.cfil && $('#fbar').getBoundingClientRect().top < 0) $('#fbar').scrollIntoView(); }, cfine: () => { ui.fine = !ui.fine; drawCat(true); $('[data-act="cfine"]')?.focus({ preventScroll: true }); },
-  // одно нажатие ставит условие, второе снимает; «что показывать» — всегда что-то одно
-  cf: (v, b) => { const [g, k, m] = v.split('|'), o = ui.cat.on[g] ??= {}, w = m ? -1 : 1, off = o[k] === w; if (g === 'mine') ui.cat.on.mine = {}; if (off) delete ui.cat.on[g][k]; else ui.cat.on[g][k] = w; drawCat(true); $(`[data-act="cf"][data-v="${v}"]`)?.focus({ preventScroll: true }); }, cfx: v => { const [g, k] = v.split('|'); delete ui.cat.on[g][k]; drawCat(true); },
-  sopen: v => { const i = +v; ui.so = ui.so === i ? null : i; ui.cfil = false; drawCat(true); (ui.so === null ? $('#sortb') : $('#spick [aria-pressed="true"]') || $('#spick .w'))?.focus({ preventScroll: true }); },
-  spick: v => { const [k, d] = v.split('|'); ui.cat.sort[ui.so] = [k, +d]; if (!ui.so && ui.cat.sort[1]?.[0] === k) ui.cat.sort.length = 1; if (k === 'mine') ui.cat.on.mine = { seen: 1 }; ui.so = null; drawCat(true); $('#sortb')?.focus({ preventScroll: true }); },
-  sdel: () => { ui.cat.sort.length = 1; ui.so = null; drawCat(true); $('#sortb')?.focus({ preventScroll: true }); }, creset: () => { const type = ui.cat.on.type; ui.cat = CAT0(); if (type) ui.cat.on.type = type; viewCat(); },
-  sec: v => { if (v) ui.cat.on.type = { [v]: 1 }; else delete ui.cat.on.type; const ok = useful(cat, v, ctx()); for (const [g, o] of Object.entries(ui.cat.on)) if (g !== 'type' && g !== 'mine') for (const k of Object.keys(o)) if (!ok.has(g + '|' + k)) delete o[k]; drawCat(true); $(`[data-act="sec"][data-v="${v}"]`)?.focus(); },
+  cfil: () => { ui.cfil = !ui.cfil; catBox.shut(); drawCat(true); }, csort: () => { ui.cfil = true; drawCat(true); catBox.show('sort'); }, cfx: v => { const [k, ...r] = v.split('|'); catBox.off(k, r.join('|')); drawCat(true); },
+  creset: () => { const type = ui.cat.on.type; ui.cat = CAT0(); if (type) ui.cat.on.type = type; ui.cfil = false; viewCat(); scrollTo(0, 0); },
+  shelf: v => { const r = shelves.L[+v]; if (r.on.type) ui.cat.on.type = r.on.type; else { Object.assign(ui.cat.on, structuredClone(r.on)); ui.cat.list = true; } drawCat(true); scrollTo(0, 0); }, slide: v => { const [k, d] = v.split('|'), e = app.querySelector(`[data-row="${k}"] .pls`), w = e.firstElementChild.offsetWidth + 10; e.scrollBy({ left: d * Math.max(1, Math.floor(e.clientWidth / w)) * w, behavior: calm ? 'auto' : 'smooth' }); },
+  sec: v => { if (v) ui.cat.on.type = { [v]: 1 }; else delete ui.cat.on.type; const ok = useful(cat, v, ctx()); for (const [g, o] of Object.entries(ui.cat.on)) if (!['type', 'mine', 'cast', 'dir'].includes(g)) for (const k of Object.keys(o)) if (!ok.has(g + '|' + k)) delete o[k]; if (v === 'anime') delete ui.cat.on.cast; drawCat(true); $(`[data-act="sec"][data-v="${v}"]`)?.focus({ preventScroll: true }); },
   lucky: () => act.title(found[Math.floor(Math.random() * Math.min(found.length, 200))].id),
   rate: v => openRate(v), close: () => sheet.close(), score: v => { ed.s = +v; const y = sheet.scrollTop; drawRate(); sheet.scrollTop = y; $(`.stars [data-v="${v}"]`).focus(); }, tenth: v => { const y = sheet.scrollTop; ed.s = tenth() === +v ? whole() : +(whole() + v / 10).toFixed(1); drawRate(); sheet.scrollTop = y; $(`.tenths [data-v="${v}"]`).focus(); },
   plus: (v, b) => { tog(ed.plus, v); b.setAttribute('aria-pressed', ed.plus.has(v)); }, minus: (v, b) => { tog(ed.minus, v); b.setAttribute('aria-pressed', ed.minus.has(v)); }, word: (v, b) => { tog(ed.words, v); b.setAttribute('aria-pressed', ed.words.has(v)); },
@@ -417,28 +493,39 @@ const act = {
   people: openPeople, newp: openPeople, grid: () => greet.open('seen'), ...greet.act, ...mates.act, ...ahead.act
 };
 // «Закрыть», Esc или щелчок мимо — всё отмеченное в знакомстве сохраняется в любом случае
-sheet.addEventListener('close', async () => { if (sheet.open) return; if (greet.on()) return greet.end(); open = null; trail = []; sheet.querySelectorAll('iframe').forEach(f => f.remove()); if (ed?.seen) { ed = null; toast('Отметил, что смотрел. Больше не предложу.'); return render(true); } });
+sheet.addEventListener('close', async () => { if (sheet.open) return; if (greet.on()) return greet.end(); const was = film?.id(); film?.stop(); if (was && view() === 'pick') drawCont(); if (was && view() === 'soon') ahead.view(); open = null; trail = []; sheet.querySelectorAll('iframe').forEach(f => f.remove()); if (ed?.seen) { ed = null; toast('Отметил, что смотрел. Больше не предложу.'); return render(true); } });
 document.addEventListener('click', e => { if (e.target === sheet) return sheet.close(); const b = e.target.closest('[data-act]'); if (b && act[b.dataset.act]) { if (b.closest('form')) e.preventDefault(); act[b.dataset.act](b.dataset.v, b); } });
 document.addEventListener('submit', async e => {
-  e.preventDefault(); const f = e.target.dataset.form; if (await mates.form(f, e)) return;
-  if (f === 'cat') { $('#cq').blur(); drawCat(); } else if (f === 'ask') { ui.text = $('#q').value; ui.hidden.clear(); $('#q').blur(); drawResults(true); } else if (f === 'find') act.far('', $('[data-act="far"]') || {});
+  e.preventDefault(); const f = e.target.dataset.form; if (await mates.form(f, e) || view() === 'src' && await (await desk()).form(f, e)) return;
+  hush2(); if (f === 'cat') { $('#cq').blur(); drawCat(); } else if (f === 'ask') { ui.text = $('#q').value; ui.hidden.clear(); $('#q').blur(); drawResults(true); } else if (f === 'find') act.far('', $('[data-act="far"]') || {});
   else if (f === 'newp') { const name = new FormData(e.target).get('name').trim(); if (!name) return; try { const r = await api('/api/profile', { name }); setState(await api('/api/state')); ui.q = null; act.me(r.pid); greet.open(); } catch { toast('Не создалось: сервер не отвечает'); } }
 });
 // список людей большой, поэтому грузим его, когда человек собрался искать
 const wake = async () => { if (people.ready() || !(await people.load())) return; if (view() === 'pick' && ui.text.trim().length > 2) drawResults(); else if (view() === 'cat' && ui.cat.q.trim().length > 2) drawCat(); else if (view() === 'rated' && ui.find?.trim().length > 2) drawFound(); };
-document.addEventListener('focusin', e => { if (['q', 'cq', 'f'].includes(e.target.id)) wake(); });
+document.addEventListener('focusin', e => { if (['q', 'cq', 'f'].includes(e.target.id)) wake().then(() => { if (document.activeElement === e.target) hint(e.target); }); });
+// подсказки под строкой поиска: названия, люди, жанры. В каталоге названия и так видны ниже
+const BOX = { p: pickBox, c: catBox };
+function hint(i) {
+  const e = i?.form?.querySelector('.hint'); if (!e) return; const t = i.value.trim(), top = i.id === 'q', low = t.toLowerCase().replace(/ё/g, 'е'), one = (a, v, n, s) => `<button class="fo" type="button" data-act="${a}" data-v="${esc(v)}"><span>${esc(n)}</span><small>${esc(s)}</small></button>`, who = l => l.map(p => one('hp', p.i, p.name, people.role(p))).join('');
+  const st = n => n.toLowerCase().replace(/ё/g, 'е').startsWith(low), h = t.length > 1 ? (top ? byName(shelf(), t, { soft: false, top: 4 }).map(x => one('ht', x.id, noYear(x.t), [kindName(x), x.y].filter(Boolean).join(', '))).join('') : '') + who(people.like(t, '', 4, true)) + (t.length > 2 ? GROUPS.find(g => g.id === 'genre').o.filter(o => st(o[0])).map(o => one('hg', o[0], o[1], 'жанр')).join('') + (top ? MOODS.filter(m => st(m[0])).map(m => one('hm', m[0], m[0], 'настроение')).join('') : '') : '')
+    : t ? '' : who([...liked('dir').slice(0, 3), ...liked('cast').slice(0, 4)]); e.innerHTML = h && !t ? `<h4>Из того, что тебе зашло</h4>${h}` : h; e.hidden = !h;
+}
+const hush2 = () => document.querySelectorAll('.hint').forEach(e => { e.hidden = true; });
+function hinted(set) { hush2(); const c = view() === 'cat'; set(c ? ui.cat.on : ui.on); if (c) { ui.cat.q = $('#cq').value = ''; drawCat(true); } else { ui.text = $('#q').value = ''; ui.hidden.clear(); drawFilters(); drawResults(); } document.activeElement?.blur?.(); }
+document.addEventListener('pointerdown', e => { if (!e.target.closest('.ask')) hush2(); });
 let deb; document.addEventListener('input', e => {
-  if (['q', 'cq', 'f'].includes(e.target.id)) wake();
+  if (['q', 'cq', 'f'].includes(e.target.id)) { wake(); hint(e.target); }
   if (e.target.id === 'cq') { ui.cat.q = e.target.value; clearTimeout(deb); deb = setTimeout(() => drawCat(), 160); return; }
   if (e.target.id === 'q') { ui.text = e.target.value; clearTimeout(deb); deb = setTimeout(() => { ui.hidden.clear(); drawResults(); }, 350); } else if (e.target.id === 'f') { ui.find = e.target.value; drawFound(); } else if (e.target.id === 'drop') ed.drop = +e.target.value || 0;
   else if (e.target.dataset.knob) e.target.style.setProperty('--v', (+e.target.value + 2) / 4);
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !sheet.open && ui.so != null && $('#spick')) act.sopen(ui.so); });
+document.addEventListener('keydown', e => { const f = e.target.closest?.('.ask'), d = f?.querySelector('.hint'); if (!d || d.hidden) return; if (e.key === 'Escape') { e.stopPropagation(); return hush2(); } if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return; const L = [...d.querySelectorAll('.fo')], i = L.indexOf(document.activeElement); e.preventDefault(); (L[i + (e.key === 'ArrowDown' ? 1 : -1)] || f.querySelector('input')).focus(); });
 document.addEventListener('change', async e => { if (e.target.id === 'rest' && e.target.files[0]) { try { const { restore } = await import('./net.js'); restore(await e.target.files[0].text()); await loadCatalog(); setState(await api('/api/state')); sheet.close(); render(); toast('Вкус загружен'); } catch { toast('Это не копия вкуса'); } return; }  if (e.target.dataset.knob) { const d = await save([{ c: 'traits', k: e.target.dataset.knob, v: +e.target.value }]); drawKnobs(); drawAcc(); if (d) toast('Подбор пересчитан'); } });
-addEventListener('hashchange', () => { if (sheet.open) sheet.close(); if (door()) cloud.wake(); render(); if (['me', 'u'].includes(view())) mates.seen(); });
+addEventListener('hashchange', () => { if (sheet.open) sheet.close(); if (board && view() !== 'src') board.then(p => p.leave()); if (door()) cloud.wake(); render(); if (['me', 'u'].includes(view())) mates.seen(); });
 // телефон и Мак видят правки друг друга
-async function sync() { if (document.hidden || sheet.open || document.activeElement?.matches('input')) return; try { const s = await api('/api/state'); if (s.rev !== S.rev || s.customRev !== S.customRev) { if (s.customRev !== S.customRev) await loadCatalog(); setState(s); render(true); cloud.touch(); } } catch {} cloud.pulse(); }
+async function sync() { if (document.hidden || sheet.open || view() === 'src' || document.activeElement?.matches('input')) return; try { const s = await api('/api/state'); if (s.rev !== S.rev || s.customRev !== S.customRev) { if (s.customRev !== S.customRev) await loadCatalog(); setState(s); render(true); cloud.touch(); } } catch {} cloud.pulse(); }
 setInterval(sync, 12000); document.addEventListener('visibilitychange', sync);
+fresh({ calm: () => !sheet.open && !film?.id() && view() !== 'src' && !document.activeElement?.matches('input, textarea') && !pickBox.count() && !(ui.cat && catBox.count()) });
 
-try { const [, s] = await Promise.all([loadCatalog(), api('/api/state')]); setState(s); door() || cloud.recall(); render(); cloud.wake(); }
+try { const [, s] = await Promise.all([loadCatalog(), api('/api/state')]); setState(s); rescue(S.profiles, keep); door() || cloud.recall(); render(); sameSpot(); cloud.wake(); api('/api/play/titles').then(L => { if (!L.length) return; const more = grow(L); if (!quiet()) return; if (more && view() !== 'src') render(true); else if (view() === 'pick') drawCont(); }).catch(() => {}); }
 catch (e) { app.innerHTML = `<section class="page"><h1>Не открылось</h1><p>${esc(e.message)}. ${WEB ? 'Проверь интернет и обнови страницу.' : 'Запусти «Открыть сайт.command» ещё раз.'}</p></section>`; console.error(e); }

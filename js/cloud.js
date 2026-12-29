@@ -1,15 +1,16 @@
 // Кабинет: вход, одни и те же оценки на всех устройствах, друзья и советы. Без входа сайт этим не пользуется вовсе.
 import { CONFIG, SITE } from './firebase.js';
-export const ON = !!CONFIG;
-export const LISTS = ['ratings', 'pairs', 'traits', 'watch', 'skip', 'nodub', 'meta', 'custom'];
+export const ON = !!CONFIG, project = CONFIG?.projectId || '';
+export const LISTS = ['ratings', 'pairs', 'traits', 'watch', 'skip', 'nodub', 'meta', 'play', 'custom'], LATE = ['play'];
 const ID = /^[a-zA-Z0-9]{2,24}$/, CODE = /^[A-Za-z0-9_-]{22}$/, DAY = 864e5;
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('z:' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('z:' + k, JSON.stringify(v)); return true; } catch { return false; } }, del: k => { try { localStorage.removeItem('z:' + k); } catch {} } };
 const flat = v => v && typeof v === 'object' ? Array.isArray(v) ? '[' + v.map(flat).join() + ']' : '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + flat(v[k])).join() + '}' : JSON.stringify(v) ?? '';
 
 // Сводим три копии: что было при прошлой сверке, что сейчас здесь и что в базе. Поэтому правка без интернета или с другого телефона не теряется
 export function merge(base, mine, cloud) {
-  const out = {}, ops = []; let push = false;
-  for (const c of LISTS) { out[c] = {}; const B = base[c] || {}, M = mine[c] || {}, C = cloud[c] || {};
+  const out = {}, ops = []; let push = false; for (const c of Object.keys(cloud)) if (!LISTS.includes(c)) out[c] = cloud[c]; // списки, которых эта версия не знает, не выбрасываем
+  for (const c of LISTS) { out[c] = {}; const lost = LATE.includes(c) && !cloud[c], B = base[c] || {}, M = mine[c] || {}, C = lost ? B : cloud[c] || {}; // старая вкладка сохранила кабинет без нового списка: это «не знаю», а не «стёрто»
+    if (lost && Object.keys(B).length + Object.keys(M).length) push = true;
     for (const k of new Set([...Object.keys(M), ...Object.keys(C)])) {
       const b = flat(B[k]), m = flat(M[k]), r = flat(C[k]); let v;
       if (m === r) v = M[k]; else if (m === b) v = C[k]; else if (r === b) v = M[k]; // менялось с одной стороны
@@ -20,16 +21,23 @@ export function merge(base, mine, cloud) {
 }
 
 // state: wait — вспоминаю, вошёл ли; out — не вошёл; name — нужно имя; ask — и здесь, и в кабинете есть оценки; in — всё готово
-export const my = { state: ON && ls.get('in', false) ? 'wait' : 'out', user: null, pid: null, friends: [], got: [], sent: [], code: '', ask: null, invite: null, fail: '' };
+export const my = { admin: '', state: ON && ls.get('in', false) ? 'wait' : 'out', user: null, pid: null, friends: [], got: [], sent: [], code: '', ask: null, invite: null, fail: '' };
 let db, host, loading, first, typed = '';
 const links = () => ls.get('links', {}), link = (uid, v) => { const L = links(); L[uid] = { ...L[uid], ...v }; if (!ls.set('links', L)) throw new Error('memory'); };
 export const connect = h => { host = h; const c = ls.get('mates', null), uid = ls.get('in', ''); if (ON && c && c.uid === uid) { my.friends = c.list.map(person).filter(Boolean); my.pid = links()[uid]?.pid || null; } };
 export const load = () => loading ??= import('./fire.js').then(async m => { let ok; const known = new Promise(r => { ok = r; }); first = known; db = await m.start(CONFIG, u => { onUser(u).catch(trouble).finally(ok); }); return db; }).catch(e => { loading = null; throw e; });
-export const loaded = () => !!db;
+export const loaded = () => !!db; export const base = () => db;
+// Администратор ли вошедший. Отвечает база: yes, no или closed (правила панели ещё не опубликованы). Страница по этому ответу только прячет кнопки, сами права держат правила
+async function role() { const u = my.user?.uid; let a = ''; try { a = (await db.get('admins/' + u))?.role === 'admin' ? 'yes' : 'no'; } catch (e) { a = e?.code === 'permission-denied' ? 'closed' : 'lost'; my.oops = e?.code || ''; } if (my.user?.uid !== u) return; if (a === 'no') tidy(); if (a === my.admin || (a === 'lost' && my.admin === 'yes')) return; my.admin = a; say(); } // lost — спросить не вышло: нет связи или кончился лимит
+// копия источников на этом устройстве (play/cache.js) нужна только вошедшему администратору: вышел или лишился прав — стираем. Незаписанное не трогаем
+const tidy = () => { try { if (localStorage.getItem('z:copy')) import('./play/cache.js').then(m => m.wipe()).catch(() => {}); } catch {} };
+export const last = () => my.user?.uid || ls.get('in', ''); // кто входил на этом устройстве последним: без связи вход проверить нельзя
+// связь пропала: пробуем ещё раз с того места, где остановились
+export async function retry() { try { if (!db) { my.state = 'wait'; await wake(); } else if (my.user && my.state !== 'in') { my.state = 'wait'; await attach(); } if (my.user && my.state === 'in' && my.admin !== 'yes') await role(); } catch (e) { trouble(e); } return my.state === 'in' && my.admin === 'yes'; }
 const say = () => host?.changed();
 
 async function onUser(u) {
-  if (!u) { Object.assign(my, { state: 'out', user: null, friends: [], got: [], sent: [], code: '', pid: null }); ls.del('in'); ls.del('mates'); return say(); }
+  if (!u) { Object.assign(my, { admin: '', state: 'out', user: null, friends: [], got: [], sent: [], code: '', pid: null }); ls.del('in'); ls.del('mates'); tidy(); return say(); }
   my.user = u; ls.set('in', u.uid); await attach();
 }
 // Какой профиль на этом устройстве принадлежит вошедшему. Чужие оценки (общий компьютер) ни с чем не смешиваем
@@ -42,7 +50,7 @@ async function attach(choice, name) {
     else { const nm = cloud?.name || name || my.user.name || typed; if (!nm) { my.state = 'name'; return say(); } pid = await host.create(nm); }
     link(uid, { pid, base: {} });
   }
-  my.pid = pid; my.state = 'in'; my.ask = null; host.use(pid); say(); await sync(); await refresh(true); if (my.invite) await look(my.invite.code);
+  my.pid = pid; my.state = 'in'; my.ask = null; host.use(pid); say(); role(); await sync(); await refresh(true); if (my.invite) await look(my.invite.code);
 }
 export const choose = v => attach(v); export const named = n => attach('new', n);
 
@@ -120,9 +128,9 @@ export const auth = {
     if (my.code) await go('invites/' + my.code); await db.drop('cards/' + uid); await db.drop('users/' + uid); const L = links(); delete L[uid]; ls.set('links', L); await db.kill(); }
 };
 const WHY = { 'auth/invalid-credential': 'Почта или пароль не подходят', 'auth/wrong-password': 'Почта или пароль не подходят', 'auth/user-not-found': 'Почта или пароль не подходят', 'auth/email-already-in-use': 'С этой почтой кабинет уже есть. Нажми «Войти»', 'auth/weak-password': 'Пароль слишком простой, нужно хотя бы 6 знаков', 'auth/password-does-not-meet-requirements': 'Пароль слишком простой', 'auth/invalid-email': 'Почта написана с ошибкой', 'auth/missing-password': 'Напиши пароль',
-  'auth/popup-blocked': 'Браузер не дал открыть окно Google. Разреши всплывающие окна или войди по почте', 'auth/network-request-failed': 'Google не ответил. Проверь интернет', 'auth/too-many-requests': 'Слишком много попыток. Подожди пару минут', 'auth/unauthorized-domain': 'По этому адресу сайта Google не пускает. Войди по почте', 'auth/operation-not-allowed': 'Этот способ входа не включён в Firebase', 'auth/configuration-not-found': 'В Firebase ещё не включён вход', 'not-found': 'В Firebase ещё не создана база', 'auth/user-mismatch': 'Это другой аккаунт Google', 'permission-denied': 'База не пустила. Обнови страницу и попробуй ещё раз', 'resource-exhausted': 'Дневной лимит базы кончился. Завтра заработает само', unavailable: 'База не ответила. Проверь интернет', memory: 'Браузер не даёт хранить данные' };
+  'auth/popup-blocked': 'Браузер не дал открыть окно Google. Разреши всплывающие окна или войди по почте', 'auth/network-request-failed': 'Google не ответил. Проверь интернет', 'auth/too-many-requests': 'Слишком много попыток. Подожди пару минут', 'auth/unauthorized-domain': 'По этому адресу сайта Google не пускает. Войди по почте', 'auth/operation-not-allowed': 'Этот способ входа не включён в Firebase', 'auth/configuration-not-found': 'В Firebase ещё не включён вход', 'not-found': 'В Firebase ещё не создана база', 'auth/user-mismatch': 'Это другой аккаунт Google', 'permission-denied': 'База не пустила. Обнови страницу и попробуй ещё раз', 'resource-exhausted': 'Дневной лимит базы кончился. Завтра заработает само', unavailable: 'База не ответила. Проверь интернет', 'deadline-exceeded': 'База не ответила вовремя. Проверь интернет', memory: 'Браузер не даёт хранить данные' };
 export const why = e => /popup-closed|cancelled-popup|user-cancelled/.test(e?.code || '') ? '' : WHY[e?.code] || WHY[e?.message] || 'Не получилось. Попробуй ещё раз';
-function trouble(e) { console.warn('кабинет:', e?.code || e?.message || e); my.fail = why(e); if (my.state === 'wait') my.state = 'lost'; say(); }
+function trouble(e) { console.warn('кабинет:', e?.code || e?.message || e); my.fail = why(e); my.oops = e?.code || ''; if (my.state === 'wait') my.state = 'lost'; say(); }
 // при открытии сайта: если уже входил, тихо подключаемся; если открыл приглашение, показываем, кто зовёт
 export async function wake() { if (!ON || !(ls.get('in', '') || my.invite)) return; try { await load(); await first; if (my.invite && !my.invite.name && !my.invite.gone) await look(my.invite.code); } catch (e) { trouble(e); } }
 export const pulse = () => { if (my.state === 'in' && !document.hidden && Date.now() - seenAt > 6e4) Promise.all([sync(), refresh()]).catch(trouble); };

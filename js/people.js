@@ -11,7 +11,7 @@ const CUE = /^(режисс\S*|снял\S*|снят\S*|актер\S*|актри�
 
 export const ready = () => !!P;
 export function load() {
-  return job ||= api('/api/people').then(r => { T = r.t; first = new Map(); P = r.p.map((a, i) => {
+  return job ||= api('/api/people').then(r => { T = r.t; first = new Map(); P = r.p.filter(a => !/эпизод/.test(a[0])).map((a, i) => {
     const w = words(a[0]), e = words(a[1]), p = { i, name: a[0], en: a[1], w: [w, e].filter(l => l.length).map(l => l.length > 2 ? [...l, l.slice(1).join('')] : l), dir: a[2], own: a[3], cast: a[4], n: new Set([...a[2], ...a[3], ...a[4]]).size };
     for (const k of new Set(p.w.flat().map(t => t[0]))) { if (!first.has(k)) first.set(k, []); first.get(k).push(p); } return p; }); return true; }).catch(() => { job = null; return false; });
 }
@@ -35,5 +35,20 @@ export function find(text, known = () => false, titled = false) {
   return null;
 }
 export const byI = i => P?.[i];
+// для фильтра: все по известности, ключ для хранения (номер меняется от сборки к сборке) и поиск по началу имени
+export const all = () => P || [];
+// самые известные именно в этой роли. Скорсезе снялся в эпизодах, но актёром от этого не стал; голос второго плана в мультфильмах звездой не делает. byId — база, считаем по восьми главным работам
+const tops = {}; export function famous(r, byId) {
+  if (tops[r]) return tops[r]; const w = i => { const x = byId.get(T[i]); return !x || (r === 'cast' && (x.toon || x.k === 'anime')) ? 0 : ((x.pop || 0) / 100) ** 8; };
+  const v = p => r === 'cast' && p.cast.length < 2 * Math.max(p.dir.length, p.own.length) ? 0 : (r === 'dir' ? [...new Set([...p.dir, ...p.own])] : p.cast).map(w).sort((a, b) => b - a).slice(0, 8).reduce((a, b) => a + b, 0);
+  return tops[r] = all().filter(p => (r === 'dir' ? p.dir.length + p.own.length : p.cast.length)).map(p => [p, v(p)]).sort((a, b) => b[1] - a[1] || a[0].i - b[0].i).map(a => a[0]);
+}
+export const key = p => p.en ? p.name + '|' + p.en : p.name;
+let K = null; export const byKey = k => { if (!P) return null; if (!K) { K = new Map(); for (const p of P) { if (!K.has(key(p))) K.set(key(p), p); if (!K.has(p.name)) K.set(p.name, p); } } return K.get(k) || K.get(k.split('|')[0]) || null; };
+export function like(text, r, top = 20, strict) {
+  const w = words(text); if (!P || !w.length) return []; const has = p => !r || (r === 'dir' ? p.dir.length + p.own.length : p.cast.length), out = [], n = w.length - 1;
+  for (const p of P) if (has(p) && p.w.some(l => { const u = new Set(); return w.every((q, i) => { const j = l.findIndex((m, k) => !u.has(k) && (m.startsWith(q) || (i < n && bend(q, m)))); return j >= 0 && u.add(j); }); })) { out.push(p); if (out.length >= top) return out; }
+  return out.length || strict ? out : (find(text)?.all || []).filter(has); // опечатка или падеж
+}
 // человек из карточки: в подписи имя бывает другим, поэтому сверяемся ещё и с самим тайтлом
 export function at(name, id) { if (!P) return null; const t = T.indexOf(id), w = words(name), last = w.at(-1); let near = null; for (const p of P) { if (p.name === name || p.en === name) return p; if (!near && t >= 0 && p.w[0]?.at(p.w[0].length > 2 ? -2 : -1) === last && [p.dir, p.own, p.cast].some(l => l.includes(t))) near = p; } return near; }

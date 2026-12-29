@@ -1,4 +1,6 @@
 // Версия по ссылке: сервера нет. База лежит рядом файлами, оценки — в браузере, подробности карточки страница берёт у источников сама.
+import { CONFIG } from './firebase.js';
+import { sane, work } from './play/source.js';
 export const WEB = true;
 const KEY = 'zaidet-state', EXTRA = 'zaidet-custom', PARTS = 256;
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
@@ -7,12 +9,20 @@ const safe = u => /^https:\/\//.test(u || '') ? u.replace(/[()'"\s<>\\]/g, c => 
 export const pic = (x, size) => safe(size === 'b' ? x.big || x.img : x.img);
 export const extra = (x, d, n) => safe([...d.cast.map(c => c.i), ...d.shots.flatMap(s => [s.s, s.b]), d.trailer ? `https://i.ytimg.com/vi/${d.trailer.id}/hqdefault.jpg` : ''][n]);
 
-const state = () => read(KEY, { rev: 0, profiles: {} }), LISTS = ['ratings', 'pairs', 'traits', 'watch', 'skip', 'nodub', 'meta'];
-let items; // база, чтобы искать тайтл по номеру
+// Отпечаток сборки. Хостинг отдаёт старые файлы из кеша минут двадцать, раньше перезагружаться бесполезно
+export const version = async () => { const r = await fetch('ver.json', { cache: 'no-store' }); if (!r.ok) return ''; const d = await r.json(); return Date.now() - d.at > 15e5 ? d.v : ''; };
+const state = () => read(KEY, { rev: 0, profiles: {} }), LISTS = ['ratings', 'pairs', 'traits', 'watch', 'skip', 'nodub', 'meta', 'play'];
+let items, have; // items — база, чтобы искать тайтл по номеру; have — в каких частях есть источники видео
+// Источники видео. Сначала витрина в Firebase: администратор что-то отключил, и у всех это пропало сразу, без новой публикации. Не ответила или ещё не включена — копия из последней сборки
+const SHOP = CONFIG ? `https://firestore.googleapis.com/v1/projects/${CONFIG.projectId}/databases/(default)/documents/play/` : '';
+const doc = async n => { const r = await fetch(SHOP + n, { signal: AbortSignal.timeout(6000) }); if (!r.ok) throw new Error('HTTP ' + r.status); return JSON.parse((await r.json()).fields.data.stringValue); };
+const copy = async n => { const r = await fetch(`data/play/${n}.json`); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); };
+const shop = async () => { try { if (SHOP) return { live: (await doc('have')).v }; } catch {} return copy('have'); };
 export async function api(path, body) {
   const s = state();
   if (path === '/api/catalog') { const r = await fetch('data/catalog.json'); if (!r.ok) throw new Error('База не загрузилась'); const c = await r.json(); items = new Map(c.map(x => [x.id, x])); return c; }
   if (path === '/api/people') { const r = await fetch('data/people.json'); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
+  if (path === '/api/remind') { const r = await fetch('data/remind.json'); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
   if (path === '/api/soon') { // свежий список кладёт GitHub Actions в ветку soon, рядом лежит запасной из последней сборки
     const [a, b] = await Promise.allSettled(['https://raw.githubusercontent.com/Fraidyles/zaidet/soon/soon.json', 'data/soon.json'].map(async u => { const r = await fetch(u, { signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }));
     const L = [a, b].filter(q => q.value?.items?.length).map(q => q.value).sort((p, q) => p.at < q.at ? 1 : -1); if (!L.length) throw new Error('премьеры не загрузились'); return L[0];
@@ -21,6 +31,11 @@ export async function api(path, body) {
   if (path === '/api/custom') { const c = read(EXTRA, []); if (!body) return c; const n = [...c.filter(x => x.id !== body.id), body]; write(EXTRA, n); return { ok: 1, customRev: n.length }; }
   if (path === '/api/profile') { const pid = 'p' + (Math.max(0, ...Object.keys(s.profiles).map(k => +k.slice(1))) + 1); s.profiles[pid] = { id: pid, name: String(body.name).trim().slice(0, 24), ...Object.fromEntries(LISTS.map(k => [k, {}])) }; s.rev++; write(KEY, s); navigator.storage?.persist?.(); return { rev: s.rev, pid, profile: s.profiles[pid] }; }
   if (path === '/api/set') { const p = s.profiles[body.pid]; for (const o of body.ops) { p[o.c] ??= {}; if (o.v === null) delete p[o.c][o.k]; else p[o.c][o.k] = o.v; } s.rev++; write(KEY, s); return { rev: s.rev, pid: body.pid, profile: p }; }
+  if (path.startsWith('/api/play/')) { // лежат частями: скачиваем одну, и только если в ней что-то есть
+    const id = path.slice(10), n = part(id); if (id === 'pull') { have = null; return {}; } if (id === 'file') return { moved: true }; have ??= shop().catch(e => { have = null; throw e; }); const { live, have: H, titles } = await have;
+    if (id === 'titles') return (live ? live.titles ? Object.values(await doc('titles')) : [] : titles || []).filter(work);
+    return ((live ? live[n] ? await doc(n) : {} : H.includes(n) ? await copy(n) : {})[id] || []).filter(sane);
+  }
   if (path.startsWith('/api/like/')) { const id = path.slice(10), r = await fetch(`data/like/${part(id)}.json`); return r.ok ? (await r.json())[id] || [] : []; }
   if (path.startsWith('/api/find?q=')) return find(decodeURIComponent(path.slice(12)));
   if (path.startsWith('/api/more/')) { const id = path.slice(10), x = items?.get(id) || read(EXTRA, []).find(q => q.id === id); if (!x) throw new Error('нет такого тайтла'); return more(x); }
@@ -44,7 +59,7 @@ async function get(url, body) {
 }
 const wiki = p => get('https://ru.wikipedia.org/w/api.php?' + new URLSearchParams({ action: 'query', format: 'json', origin: '*', ...p }));
 const plain = h => { const e = new DOMParser().parseFromString(h || '', 'text/html'); return (e.body.textContent || '').trim(); };
-const part = id => [...id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % PARTS;
+const part = (id, n = PARTS) => [...id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % n;
 const story = async id => { const r = await fetch(`data/story/${part(id)}.json`); return r.ok ? (await r.json())[id] : null; };
 async function faces(names) {
   names = [...new Set(names.filter(Boolean))].slice(0, 40); if (!names.length) return {};
@@ -55,7 +70,7 @@ async function faces(names) {
 // ——— трейлеры: те же правила, что в more.py ———
 const TRAILER = /trailer|трейлер|teaser|тизер|(^|[^a-z])pv([^a-z]|$)|promo|промо|予告|예고|bande.annonce|preview/i, BAD = /blu-?ray|(^|[^a-z])dvd([^a-z]|$)|比較|(^|[^a-z])box([^a-z]|$)/i;
 const season = t => { const m = /(?:season|series|staffel|сезон)\s*(\d+)|(\d+)(?:-?й)?\s*сезон/i.exec(t.replace(/\bone\b/ig, '1').replace(/\btwo\b/ig, '2')), n = m ? +(m[1] || m[2]) : 0; return n < 60 ? n : 0; };
-async function alive(v) { try { const o = await get('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + v)); return { id: v, t: o.title || '', by: o.author_name || '' }; } catch (e) { if ([400, 401, 403, 404].includes(e.code)) return null; throw e; } }
+async function alive(v) { try { const o = await get('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + v)); return { id: v, t: o.title || '', by: o.author_name || '', u: o.author_url || '' }; } catch (e) { if ([400, 401, 403, 404].includes(e.code)) return null; throw e; } }
 function best(L, film) {
   const score = v => { const t = v.t.toLowerCase(); return (film ? 0 : Math.max(0, season(t) - 1) * 3) + 2 * /dvd|blu-?ray|re-?release|reissue|anniversary|imax|\bads?\b|spot|promo|preview/.test(t) + /teaser|тизер/.test(t) - /official|официальн|main trailer/.test(t) - 2 * /[а-яё]{4}/.test(t); };
   const v = L.filter(q => q && TRAILER.test(q.t) && q.by !== 'YouTube Movies').sort((a, b) => score(a) - score(b))[0]; if (!v) return null; const n = film ? 0 : season(v.t); return n > 1 ? { ...v, s: n } : v;
@@ -72,18 +87,21 @@ async function trailer(imdb, film, yt, run) {
 }
 function cut(ps, lim) { const s = ps.join(' '); if (s.length <= lim) return s; const e = [...s.matchAll(/[.!?…]["»)]?(?=\s+["«(]?[А-ЯЁA-Z])/g)].map(m => m.index + m[0].length).filter(i => i <= lim && !/[А-ЯЁA-Z]\.$/.test(s.slice(0, i))).at(-1); return e > 90 ? s.slice(0, e) : s.slice(0, s.lastIndexOf(' ', lim)).replace(/[ ,;:—]+$/, '') + '…'; }
 
+// Канал студии? Название может поставить кто угодно, поэтому «Мосфильм» сверяем по адресу: mosfilm.ru ссылается только на этот канал
+const studio = v => /мосфильм|mosfilm/i.test(v.by) ? v.u === 'https://www.youtube.com/@MosfilmRuOfficial' : /ленфильм|lenfilm|союзмульт|soyuzmult|студи[яи] горького|gorky/i.test(v.by);
+const HOLD = ['fQ200437']; // «Сталкер»: студия пока не ответила, можно ли показывать на других сайтах
 async function live(x, run) {
   const film = !!x.film, b = await run('Описание', () => story(x.id)) || {}, tv = /^s\d+$/.test(x.id) ? x.id.slice(1) : b.tm || '';
   const tq = tv ? run('TVmaze', () => get(`https://api.tvmaze.com/shows/${tv}?embed[]=cast&embed[]=crew&embed[]=images`)) : null, ownYt = [...new Set(b.yt || [])].filter(v => YT.test(v)).slice(0, 4);
   const early = b.im ? trailer(b.im, film, ownYt, run) : null, t = await tq || {}, emb = t._embedded || {}, [tr, L, words] = await (early || trailer(t.externals?.imdb, film, ownYt, run));
   const tc = (emb.cast || []).map(a => ({ n: a.person.name, l: '', r: a.character?.name || '', i: a.person.image?.medium || '' })); let c = b.cast || [];
   if (!(c.length > 2 && c.slice(0, 12).filter(a => a.r).length > 2) && tc.length > 2 && c.length < 3) c = tc;
-  c = [...new Map(c.map(a => [a.n, a])).values()].slice(0, 12); const ph = await run('Википедия', () => faces(c.map(a => a.l))) || {};
-  const whole = film && L.find(v => !TRAILER.test(v.t) && v.by !== 'YouTube Movies' && /мосфильм|mosfilm|ленфильм|lenfilm|союзмульт|soyuzmult|студи[яи] горького|gorky/i.test(v.by));
+  c = [...new Map(c.map(a => [a.n, a])).values()].slice(0, 12); const ph = await run('Википедия', () => faces(c.filter(a => !a.i).map(a => a.l))) || {};
+  const whole = film && !HOLD.includes(x.id) && L.find(v => !TRAILER.test(v.t) && studio(v));
   const creators = (emb.crew || []).filter(a => a.type === 'Creator').map(a => a.person.name).slice(0, 3), about = b.about || b.lead || '', en = about ? '' : plain(t.summary) || words;
   return { about, full: b.about && (b.full || []).reduce((n, a) => n + (a.p || '').length, 0) > about.length + 40 ? b.full : [], spoil: true, en,
     src: b.t ? { t: 'Википедия', u: 'https://ru.wikipedia.org/wiki/' + encodeURIComponent(b.t.replace(/ /g, '_')) } : t.url ? { t: 'TVmaze', u: t.url } : b.im ? { t: 'IMDb', u: `https://www.imdb.com/title/${b.im}/` } : null, castT: x.toon ? 'Кто озвучивал' : 'В ролях', castS: '',
-    cast: c.map(a => ({ n: a.n, r: a.r, i: ph[a.l] || a.i || '' })), crew: b.crew?.length ? b.crew : creators.length ? [['Создатель', creators.join(', ')]] : [], trailer: tr, video: whole ? [{ id: whole.id, t: whole.t, kind: 'full' }] : [],
+    cast: c.map(a => ({ n: a.n, r: a.r, i: a.i || ph[a.l] || '' })), crew: b.crew?.length ? b.crew : creators.length ? [['Создатель', creators.join(', ')]] : [], trailer: tr, video: whole ? [{ id: whole.id, t: whole.t, kind: 'full' }] : [],
     shots: (emb.images || []).filter(a => a.type === 'background' && a.resolutions?.medium).slice(0, 9).map(a => ({ s: a.resolutions.medium.url, b: a.resolutions.original.url })) };
 }
 
