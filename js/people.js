@@ -11,7 +11,7 @@ const CUE = /^(режисс\S*|снял\S*|снят\S*|актер\S*|актри�
 
 export const ready = () => !!P;
 export function load() {
-  return job ||= api('/api/people').then(r => { T = r.t; first = new Map(); P = r.p.filter(a => !/эпизод/.test(a[0])).map((a, i) => {
+  return job ||= api('/api/people').then(r => { T = r.t; first = new Map(); P = r.p.map((a, i) => {
     const w = words(a[0]), e = words(a[1]), p = { i, name: a[0], en: a[1], w: [w, e].filter(l => l.length).map(l => l.length > 2 ? [...l, l.slice(1).join('')] : l), dir: a[2], own: a[3], cast: a[4], n: new Set([...a[2], ...a[3], ...a[4]]).size };
     for (const k of new Set(p.w.flat().map(t => t[0]))) { if (!first.has(k)) first.set(k, []); first.get(k).push(p); } return p; }); return true; }).catch(() => { job = null; return false; });
 }
@@ -41,7 +41,7 @@ export const all = () => P || [];
 const tops = {}; export function famous(r, byId) {
   if (tops[r]) return tops[r]; const w = i => { const x = byId.get(T[i]); return !x || (r === 'cast' && (x.toon || x.k === 'anime')) ? 0 : ((x.pop || 0) / 100) ** 8; };
   const v = p => r === 'cast' && p.cast.length < 2 * Math.max(p.dir.length, p.own.length) ? 0 : (r === 'dir' ? [...new Set([...p.dir, ...p.own])] : p.cast).map(w).sort((a, b) => b - a).slice(0, 8).reduce((a, b) => a + b, 0);
-  return tops[r] = all().filter(p => (r === 'dir' ? p.dir.length + p.own.length : p.cast.length)).map(p => [p, v(p)]).sort((a, b) => b[1] - a[1] || a[0].i - b[0].i).map(a => a[0]);
+  return tops[r] = all().filter(p => (r === 'dir' ? p.dir.length + p.own.length : p.cast.length)).map(p => [p, v(p)]).sort((a, b) => (r === 'cast' ? !a[1] - !b[1] : b[1] - a[1]) || a[0].i - b[0].i).map(a => a[0]); // актёры стоят по известности самого человека: с полным кастом по громким сериалам наверх выходили эпизодники
 }
 export const key = p => p.en ? p.name + '|' + p.en : p.name;
 let K = null; export const byKey = k => { if (!P) return null; if (!K) { K = new Map(); for (const p of P) { if (!K.has(key(p))) K.set(key(p), p); if (!K.has(p.name)) K.set(p.name, p); } } return K.get(k) || K.get(k.split('|')[0]) || null; };

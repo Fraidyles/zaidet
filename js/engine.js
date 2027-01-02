@@ -84,11 +84,12 @@ const own = r => marks(r).some(([z, n]) => OPT.get(z + n)?.own); // балл о�
 const clip = (v, a, b) => Math.max(a, Math.min(b, v));
 const longness = x => x.film ? clip((x.min - 110) / 45, -1, 1) : clip(Math.log2(Math.max(60, total(x)) / 550) / 3, -1, 1), oldness = x => x.y ? clip((2010 - x.y) / 20, 0, 1) : 0;
 // длина, возраст и темы: сколько раз отметил, с запасом на случайность. Свои отметки на сам тайтл не действуют, иначе проверка точности врала бы
+const LOW = new Map(), low = g => { let t = LOW.get(g); if (!t) LOW.set(g, t = 't:' + g.toLowerCase()); return t; };
 function tilts(prof) {
   const S = {}, add = (k, id, v) => { const s = S[k] ||= { n: 0, by: {} }; s.n += v; s.by[id] = (s.by[id] || 0) + v; };
   for (const [id, r] of Object.entries(prof.ratings || {})) if (r.s) for (const [z, n] of marks(r)) { const t = topicOf(n), o = OPT.get(z + n); if (t) add('t:' + t, id, z === '+' ? 1 : -1); if (o?.len) add('len', id, o.len); if (o?.old) add('old', id, -1); }
   const pull = (k, x) => { const s = S[k]; if (!s) return 0; const n = s.n - (s.by[x.id] || 0); return n / (Math.abs(n) + 2); };
-  const f = x => { let v = 0; if (S.len) v += 1.1 * pull('len', x) * longness(x); if (S.old) v += 1.1 * pull('old', x) * oldness(x); let t = 0; for (const g of x.g || []) t += pull('t:' + g.toLowerCase(), x); return v + clip(t, -1, 1); };
+  const f = x => { let v = 0; if (S.len) v += 1.1 * pull('len', x) * longness(x); if (S.old) v += 1.1 * pull('old', x) * oldness(x); let t = 0; for (const g of x.g || []) t += pull(low(g), x); return v + clip(t, -1, 1); };
   f.list = Object.entries(S).map(([k, s]) => [k, s.n / (Math.abs(s.n) + 2)]).filter(a => a[1]); return Object.keys(S).length ? f : Object.assign(() => 0, { list: [] });
 }
 const mu = [.45, .45, .55, .6, .7, .55, .5, .3, .35, .45, .4, .25, .4, .65, .3, .73]; // последнее — средняя «герой в центре» по базе
@@ -102,10 +103,10 @@ const LIKE = 7.5; // «зайдёт» = оценка 8 и выше
 const ALONE = new Set(); // у кого нет «похожих», отдельное множество не заводим
 export function prep(cat) {
   // большая база приходит строкой цифр; заодно выравниваем шкалу разных волн разметки по эталону
-  for (const x of cat) if (typeof x.f === 'string') x.f = Array.from(x.f, (d, i) => Math.max(0, Math.min(9, d - (LEVEL[x.w]?.[i] || 0))));
+  for (const x of cat) if (typeof x.f === 'string') { const s = x.f, l = LEVEL[x.w], f = new Array(s.length); for (let i = 0; i < f.length; i++) { const q = s.charCodeAt(i) - 48 - (l?.[i] || 0); f[i] = q < 0 ? 0 : q > 9 ? 9 : q; } x.f = f; }
   for (const x of cat) if (x.f.length < 16) x.f = [...x.f, x.fg ?? 9 * mu[15]]; // герой в центре (0 — толпа, 9 — один герой или пара); не размечено — середина, на прогноз не влияет
   const byId = new Map(cat.map(x => [x.id, x]));
-  for (const x of cat) { x.v = x.f.map((n, i) => n / 9 - mu[i]); x.nb = x.sim?.length ? new Set([x.id, ...x.sim]) : ALONE; }
+  for (const x of cat) { const f = x.f, v = new Array(16); for (let i = 0; i < 16; i++) v[i] = f[i] / 9 - mu[i]; x.v = v; x.nb = x.sim?.length ? new Set([x.id, ...x.sim]) : ALONE; }
   for (const x of cat) for (const s of x.sim || []) { const y = byId.get(s); if (!y) continue; if (y.nb === ALONE) y.nb = new Set([y.id]); y.nb.add(x.id); }
   return byId;
 }
@@ -201,19 +202,27 @@ function loo(obs, base, h) { // проверка «спрятал оценку �
 // Поправка на общий рейтинг: у аниме он точнее; у фильмов и сериалов весит меньше, но явно слабое (ниже 7) опускаем сильнее. Нет рейтинга — у редких тайтлов осторожная семёрка.
 // Фильмы: mv — средняя 200 тысяч зрителей MovieLens (0 — средний фильм, 1 — на балл лучше). Нет её — прикидываем по рейтингу
 const rated = x => { if (x.film && x.k !== 'anime') return x.mv ?? Math.max(-2.2, Math.min(1, .512 * (x.sc || 6.5) - 3.85)); const s = x.sc || (x.w ? 7 : 8); return x.k === 'anime' ? Math.max(-2.2, Math.min(1.1, s - 8)) : .3 * Math.min(1.1, Math.max(7, s) - 8) + .6 * Math.max(-2.5, Math.min(0, s - 7)); };
-// Вклад всех отметок в каждый тайтл базы. Это миллионы пар, поэтому признаки лежат в одном плоском массиве, а жанры сравниваются битами. Ответ тот же, что у kTT, только в разы быстрее
+// Сходство отмеченного тайтла со всей базой — столбец чисел. Он зависит только от базы, поэтому живёт между пересчётами: поставил ещё одну оценку — считается один новый столбец, а не всё заново.
+// Признаки лежат в одном плоском массиве, жанры сравниваются битами. Ответ тот же, что у kTT, с точностью до миллионных
 const pop = v => { v -= v >> 1 & 0x55555555; v = (v & 0x33333333) + (v >> 2 & 0x33333333); return (v + (v >> 4) & 0x0f0f0f0f) * 0x01010101 >> 24; };
-function spread(todo, U, sum, from, h) {
-  const n = U.length, g = [0, 0, 0, 0, 0, 0], num = new Map(); for (const [x, q] of U) { g[shelf(x)] += h.grp * q; for (const t of x.g || []) if (!num.has(t)) num.set(t, num.size); }
-  const few = num.size <= 62, bits = L => { let a = 0, b = 0; for (const t of L || []) { const i = num.get(t); if (i === undefined) continue; if (i < 31) a |= 1 << i; else b |= 1 << i - 31; } return [a, b]; }; // жанров вдруг стало больше шестидесяти двух — сравниваем по-старому, списками
-  const V = new Float64Array(n * 16), Q = Float64Array.from(U, u => u[1] * h.rbf), M = Uint8Array.from(U, u => med(u[0])), G1 = new Int32Array(n), G2 = new Int32Array(n), W = new Float64Array(n), kin = U.filter(u => u[0].nb.size > 1), c = 1 / 15 / (h.len * h.len), v = new Float64Array(16);
-  U.forEach(([x, q], k) => { V.set(x.v, k * 16); [G1[k], G2[k]] = bits(x.g); W[k] = x.g?.length ? h.gen * q / Math.sqrt(x.g.length) : 0; });
-  return todo.map(x => {
-    let s = from(x) + g[shelf(x)]; for (let t = 0; t < 16; t++) v[t] = x.v[t]; const [a, b] = bits(x.g), l = few && x.g?.length ? 1 / Math.sqrt(x.g.length) : 0, m = med(x);
-    for (let k = 0, o = 0; k < n; k++, o += 16) { let d = 0; for (let t = 0; t < 16; t++) { const e = v[t] - V[o + t]; d += e * e; } s += Q[k] * Math.exp(-d * c); if (l && M[k] === m) { const p = pop(a & G1[k]) + pop(b & G2[k]); if (p) s += W[k] * l * p; } }
-    if (!few) for (const [y, q] of U) if (med(y) === m) s += q * h.gen * gcos(x.g, y.g);
-    if (x.nb.size < 2) s += (sum.get(x) || 0) * h.sim; else for (const [y, q] of kin) s += q * h.sim * cosNb(x, y); return s; });
+let deck; // раскладка текущей базы
+function lay(cat) {
+  if (deck?.cat === cat && deck.n === cat.length) return deck; const n = cat.length, V = new Float64Array(n * 16), num = new Map(), A = new Int32Array(n), B = new Int32Array(n), I = new Float64Array(n), M = new Uint8Array(n), F = new Uint8Array(n), kin = [];
+  for (let i = 0, o = 0; i < n; i++, o += 16) { const x = cat[i], v = x.v; for (let t = 0; t < 16; t++) V[o + t] = v[t]; M[i] = med(x); F[i] = shelf(x); if (x.nb.size > 1) kin.push(i);
+    if (x.g?.length) { I[i] = 1 / Math.sqrt(x.g.length); for (const g of x.g) { let k = num.get(g); if (k === undefined) num.set(g, k = num.size); if (k < 31) A[i] |= 1 << k; else if (k < 62) B[i] |= 1 << k - 31; } } }
+  return deck = { cat, n, V, A, B, I, M, F, kin, few: num.size <= 62, num, at: new Map(cat.map((x, i) => [x, i])), col: new Map(), h: null }; // жанров вдруг стало больше шестидесяти двух — сравниваем их по-старому, списками
 }
+function column(D, y, h) {
+  if (D.h !== h.len + '|' + h.rbf + '|' + h.gen + '|' + h.sim + '|' + h.grp) { D.h = h.len + '|' + h.rbf + '|' + h.gen + '|' + h.sim + '|' + h.grp; D.col.clear(); }
+  let K = D.col.get(y); if (K) { D.col.delete(y); D.col.set(y, K); return K; } const { n, V, A, B, I, M, F } = D; K = new Float32Array(n); const v = Float64Array.from(y.v), c = 1 / 15 / (h.len * h.len), m = med(y), f = shelf(y), l = y.g?.length ? h.gen / Math.sqrt(y.g.length) : 0; let a = 0, b = 0;
+  for (const g of y.g || []) { const k = D.num.get(g); if (k < 31) a |= 1 << k; else if (k < 62) b |= 1 << k - 31; }
+  for (let i = 0, o = 0; i < n; i++, o += 16) {
+    let d = 0; for (let t = 0; t < 16; t++) { const e = V[o + t] - v[t]; d += e * e; } let s = h.rbf * Math.exp(-d * c); if (F[i] === f) s += h.grp;
+    if (l && M[i] === m) { if (D.few) { const p = pop(a & A[i]) + pop(b & B[i]); if (p) s += l * p * I[i]; } else s += h.gen * gcos(D.cat[i].g, y.g); } K[i] = s; }
+  if (y.nb.size > 1) { for (const i of D.kin) { const q = cosNb(D.cat[i], y); if (q) K[i] += h.sim * q; } } else { const i = D.at.get(y); if (i !== undefined) K[i] += h.sim; }
+  D.col.set(y, K); if (D.col.size > MOST) D.col.delete(D.col.keys().next().value); return K;
+}
+const MOST = 420; // столько столбцов держим: на базе в 48 тысяч это до 80 МБ, обычному профилю хватает 160
 export function train(prof, byId) {
   const obs = observations(prof, byId), rate = obs.filter(o => o.kind === 'rate'), cal = calib(prof);
   const mean = (7.1 * 10 + rate.reduce((a, o) => a + o.y, 0)) / (10 + rate.length);
@@ -231,6 +240,7 @@ export function train(prof, byId) {
   // Новичок отмечает любимое и известное, и по таким отметкам кажется, что зайдёт почти всё. Проверка на 400 выдуманных зрителях MovieLens: обещали 87%, заходило 70%. Поэтому, пока оценок мало, проценты скромнее; порядок не меняется
   const fire = rate.length ? rate.filter(o => o.y >= 9.5).length / rate.length : 0; A -= Math.min(1, rate.length / 8) * (.75 + .6 * fire * fire) * Math.max(0, Math.min(1, (60 - rate.length) / 40));
   const m = { obs, h, base, mean, cal, n: rate.length, A, B, tilts: tilt.list };
+  m.sig = JSON.stringify([mean, cal, A, B, tilt.list, Object.entries(prof.ratings || {}).map(([i, r]) => [i, r.s, marks(r)]), obs.map(o => [o.kind, o.y, o.n, o.at.map(([c, a]) => [c, a.x?.id ?? a.t, a.g])])]); // у двух одинаковых подписей и прогнозы одинаковые
   const memo = new Map(); m.predict = x => { let r = memo.get(x); if (!r) memo.set(x, r = guess(x)); return r; };
   const guess = x => {
     let mu = base(x), v = kTT(x, x, h) + (x.lo ? .55 * x.lo : 0); if (!S) return fin(mu, v);
@@ -241,14 +251,18 @@ export function train(prof, byId) {
   };
   const fin = (mu, v) => ({ m: Math.max(1, Math.min(10, mu)), sd: Math.sqrt(v), p: Math.max(.04, Math.min(.95, 1 / (1 + Math.exp(-A - B * lg(cl(raw(mu, v))))))) });
   // Большая база: среднее считаем для всех, а точный разброс (это дорого) — для верхушки; остальным берём типичный
+  const big = cat => S && obs.length >= 60 && cat.length >= 2000 && !(memo.size > cat.length - 500);
+  const seen = [...new Set(obs.flatMap(o => o.at.map(a => a[1].x).filter(Boolean)))];
+  // то же, что warm, но порциями: страница не замирает. cat — вся база, one — пауза между порциями
+  m.heat = async (cat, pause) => { if (!big(cat)) return; const D = lay(cat); let t = performance.now(); for (const y of seen) { column(D, y, h); if (performance.now() - t > 12) { await pause(); t = performance.now(); } } };
   m.warm = cat => {
-    if (!S || obs.length < 60 || cat.length < 2000) return; const todo = cat.filter(x => !memo.has(x)); if (todo.length < 500) return;
-    const w = [new Float64Array(16), new Float64Array(16)], xs = []; obs.forEach((o, i) => { for (const [c, a] of o.at) { const q = c * S.al[i]; if (a.x) xs.push([a.x, q]); for (const g of [0, 1]) { const z = q * (h.lin + h.own * same(a.x ? med(a.x) : a.g, g)); if (a.x) for (let t = 0; t < 16; t++) w[g][t] += z * a.x.v[t]; else w[g][a.t] += z; } } });
-    const sum = new Map(); for (const [x, q] of xs) sum.set(x, (sum.get(x) || 0) + q); // один и тот же тайтл из многих сравнений считаем один раз
-    const mu = spread(todo, [...sum], sum, x => base(x) + dot(x.v, w[med(x)]), h);
-    const ord = todo.map((_, i) => i).sort((a, b) => mu[b] - mu[a]), top = Math.min(700, Math.round(4e7 / obs.length ** 2) + 150), rest = ord.slice(top), vs = [];
-    for (let i = 0; i < 40 && rest.length; i++) vs.push(guess(todo[rest[Math.floor(i * rest.length / 40)]]).sd ** 2 - (todo[rest[Math.floor(i * rest.length / 40)]].lo || 0) * .55); const v = Math.max(.05, vs.reduce((a, b) => a + b, 0) / (vs.length || 1));
-    for (const i of ord.slice(0, top)) m.predict(todo[i]); for (const i of rest) memo.set(todo[i], fin(mu[i], v + (todo[i].lo || 0) * .55));
+    if (!big(cat)) return; const D = lay(cat), n = D.n, w = [new Float64Array(16), new Float64Array(16)], sum = new Map(); obs.forEach((o, i) => { for (const [c, a] of o.at) { const q = c * S.al[i]; if (a.x) sum.set(a.x, (sum.get(a.x) || 0) + q); for (const g of [0, 1]) { const z = q * (h.lin + h.own * same(a.x ? med(a.x) : a.g, g)); if (a.x) for (let t = 0; t < 16; t++) w[g][t] += z * a.x.v[t]; else w[g][a.t] += z; } } });
+    const mu = new Float64Array(n); for (let i = 0, o = 0; i < n; i++, o += 16) { const u = w[D.M[i]]; let s = 0; for (let t = 0; t < 16; t++) s += D.V[o + t] * u[t]; mu[i] = base(cat[i]) + s; }
+    for (const [y, q] of sum) { const K = column(D, y, h); for (let i = 0; i < n; i++) mu[i] += q * K[i]; }
+    const todo = []; for (let i = 0; i < n; i++) if (!memo.has(cat[i])) todo.push(i);
+    const ord = Array.from(Uint32Array.from(todo).sort((a, b) => mu[b] - mu[a] || a - b)), top = Math.min(700, Math.round(4e7 / obs.length ** 2) + 150), rest = ord.slice(top), vs = [];
+    for (let i = 0; i < 40 && rest.length; i++) { const x = cat[rest[Math.floor(i * rest.length / 40)]]; vs.push(guess(x).sd ** 2 - (x.lo || 0) * .55); } const v = Math.max(.05, vs.reduce((a, b) => a + b, 0) / (vs.length || 1));
+    for (const i of ord.slice(0, top)) m.predict(cat[i]); for (const i of rest) memo.set(cat[i], fin(mu[i], v + (cat[i].lo || 0) * .55));
   };
   m.weight = (t, g) => { if (!S) return { w: 0, sd: Math.sqrt(h.lin + h.own) }; const me = { at: [[1, { t, g }]] }, k = Float64Array.from(obs, o => kObs(o, me, h)); let w = 0; k.forEach((q, i) => w += q * S.al[i]); let v = h.lin + h.own * (g === undefined ? .5 : 1); for (const q of fwd(S.L, k)) v -= q * q; return { w, sd: Math.sqrt(Math.max(v, 0)) }; };
   m.weights = TRAITS.map((_, t) => m.weight(t)); m.sides = [0, 1].map(g => TRAITS.map((_, t) => m.weight(t, g).w));

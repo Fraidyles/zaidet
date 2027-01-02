@@ -1,6 +1,6 @@
 // Подробности в карточке: трейлер, о чём, каст, кадры. Данные собирает сервер (more.py), здесь только разметка.
 import { kind } from './engine.js';
-import { extra as shot } from './net.js';
+import { extra as shot, face } from './net.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const link = (u, t) => `<a href="${esc(u)}" target="_blank" rel="noopener">${t}</a>`;
 const WORD = { film: 'фильм', anime: 'аниме', series: 'сериал', toon: 'мультфильм' };
@@ -23,11 +23,13 @@ export function about(x, d) {
     ${long ? `<div class="plot" id="mPlot" hidden>${d.full.map(a => a.h ? `<h4>${esc(a.h)}</h4>` : `<p>${esc(a.p)}</p>`).join('')}</div>` : ''}${d.en ? `<div class="plot" id="mEn" lang="en" hidden><p>${esc(d.en)}</p></div>` : ''}</section>`;
 }
 const initials = n => n.split(/[\s-]+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('');
+// у кого есть своя страница, тот открывается по номеру, остальных ищем по имени
+const link2 = (n, h, id) => h != null ? `<button data-act="person" data-v="${h}">${esc(n)}</button>` : `<button data-act="castp" data-v="${esc(n)}|${id}">${esc(n)}</button>`;
 export function cast(x, d) {
-  const one = (a, i) => `<li ${i > 7 ? 'hidden' : ''}><span class="face"><em>${esc(initials(a.n))}</em>${a.i ? `<img src="${shot(x, d, i)}" alt="" loading="lazy" onerror="this.remove()">` : ''}</span>${/ролях|озвуч/.test(d.castT) ? `<b><button data-act="castp" data-v="${esc(a.n)}|${x.id}">${esc(a.n)}</button></b>` : `<b>${esc(a.n)}</b>`}${a.r ? `<small>${esc(d.castS + a.r)}</small>` : ''}</li>`, who = v => v.split(', ').map(n => `<button data-act="castp" data-v="${esc(n)}|${x.id}">${esc(n)}</button>`).join(', ');
-  const crew = d.crew.length ? `<p class="bill">${d.crew.map(([k, v]) => `<i>${esc(k.toLowerCase())}</i> ${/^(Режисс|Создат|Автор)/.test(k) ? who(v) : esc(v)}`).join(' ')}</p>` : '';
+  const hero = d.castT === 'Герои', one = (a, i) => `<li ${i > 11 ? 'hidden' : ''}><span class="face"><em>${esc(initials(a.n))}</em>${a.i ? `<img src="${a.f ? face(a.f) : shot(x, d, i)}" alt="" loading="lazy" onerror="this.remove()">` : ''}</span>${hero ? `<b>${a.h != null ? `<button data-act="person" data-v="${a.h}" aria-label="${esc(a.n)}, голос: ${esc(a.r)}">${esc(a.n)}</button>` : esc(a.n)}</b>` : `<b>${link2(a.n, a.h, x.id)}</b>`}${a.r ? `<small>${esc(d.castS + a.r)}</small>` : ''}</li>`;
+  const crew = d.crew.length ? `<p class="bill">${d.crew.map(([k, v, L]) => `<i>${esc(k.toLowerCase())}</i> ${L ? L.map(([n, h]) => h != null ? link2(n, h, x.id) : esc(n)).join(', ') : /^(Режисс|Создат|Автор)/.test(k) ? v.split(', ').map(n => link2(n, null, x.id)).join(', ') : esc(v)}`).join(' ')}</p>` : '';
   if (!d.cast.length && !crew) return '';
-  return `<section class="blk"><h3>${d.cast.length ? esc(d.castT) : 'Кто делал'}</h3>${d.cast.length ? `<ul class="cast">${d.cast.map(one).join('')}</ul>${d.cast.length > 8 ? `<button class="txt" data-act="allcast">Ещё ${d.cast.length - 8}</button>` : ''}` : ''}${crew}</section>`;
+  return `<section class="blk"><h3>${d.cast.length ? esc(d.castT) : 'Кто делал'}</h3>${d.cast.length ? `<ul class="cast">${d.cast.map(one).join('')}</ul>${d.cast.length > 12 ? `<button class="txt" data-act="allcast">Весь каст: ${d.cast.length}</button>` : ''}` : ''}${crew}</section>`;
 }
 export function shots(x, d) {
   if (!d.shots.length) return ''; const n = d.cast.length;

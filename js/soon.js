@@ -1,7 +1,7 @@
 // Вкладка «Скоро»: продолжения того, что человек смотрит, и новинки под его вкус. Список собирает tools/soon.py, личное считаем здесь.
 import { prep, kind, kindName, watched, banned, mark } from './engine.js';
 import { api, WEB } from './net.js';
-const NOM = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'], GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+export const NOM = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'], GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 const iso = (d = new Date()) => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), gap = d => Math.round((Date.parse(d) - Date.parse(iso())) / 864e5);
 const far = d => gap(d) > 300 || gap(d) < -200 ? ' ' + d.slice(0, 4) : '';
 // когда: точный день, месяц или только год
@@ -19,12 +19,12 @@ function guess(x, cat) {
   const r = w ? f.map(v => v / w) : null; memo.set(key, r); return r;
 }
 
-export function soon({ app, sheet, P, M, byId, cat, esc, qt, cta, chip, poster, scene, frame, gist, tint, tone, toast, save, begun, pl, player, live, remind }) {
+export function soon({ told, app, sheet, P, M, byId, cat, esc, qt, cta, chip, poster, scene, frame, gist, tint, tone, toast, save, begun, pl, player, live, remind }) {
   const $ = s => document.querySelector(s); let data = null, own = new Map(), got = 0, job = null, type = 'all', all = false, fail = false, run = new Map(), asked = '', tries = 0;
   const base = x => byId().get(x.of), link = (u, t) => `<a href="${esc(u)}" target="_blank" rel="noopener">${t}</a>`;
   async function load() { // список на сервере обновляется сам; страница перечитывает его раз в час и когда к ней вернулись
     if (job || (data && Date.now() - got < 36e5)) return job; const was = data?.at;
-    job = api('/api/soon').then(r => { got = Date.now(); fail = false; if (r.at === was) return; data = r; own = new Map(); for (const x of r.items) { const b = base(x), self = b && (x.src === 'tv' || x.of === x.id); x.g ||= []; x.film = !!x.film; x.sim = [];
+    job = Promise.all([api('/api/soon'), told()]).then(([r]) => { got = Date.now(); fail = false; if (r.at === was) return; data = r; own = new Map(); for (const x of r.items) { const b = base(x), self = b && (x.src === 'tv' || x.of === x.id); x.g ||= []; x.film = !!x.film; x.sim = [];
       if (self) { x.self = 1; x.g = b.g; x.toon = b.toon; x.kor = b.kor; x.c = b.c; x.min = b.min; x.p = b.p || x.p; x.img = b.img || x.img; x.big = b.big || x.big; }
       const f = b?.f && Array.isArray(b.f) ? [...b.f] : guess(x, cat()); if (f) { x.f = f; x.sure = !!b; x.sc = 0; x.mv = undefined; prep([x]); if (x.film && x.k !== 'anime') x.mv = -.5; } own.set(x.id, x); } }).catch(() => { fail = true; }).finally(() => { job = null; const old = !data || (!WEB && Date.now() - Date.parse(data.at) > 22e6); if (old && tries++ < 8) setTimeout(() => { got = 0; if (live()) load(); }, 3e4); if (live() && (data?.at !== was || !data)) draw(); });
     return job;
@@ -59,7 +59,7 @@ export function soon({ app, sheet, P, M, byId, cat, esc, qt, cta, chip, poster, 
   const old = ({ old: x, v, rest }) => `<button class="sn" data-act="title" data-v="${x.id}" data-still="${x.id}">${scene(x)}<span><i>${x.y}</i><b>${esc(x.t)}</b><small>${esc(cap(kindName(x)))}, тебе ${Math.round(v * 100)}%</small>${more(rest)}</span></button>`;
   // ряд, который листается вправо: стрелками, колесом вбок или пальцем
   const row = (k, t, l) => l.length ? `<section class="row" data-row="${k}"><h3>${t}<sup>${l.length}</sup><span><button data-act="soonmove" data-v="${k}|-1" aria-label="Листать назад" disabled>${ARROW}</button><button data-act="soonmove" data-v="${k}|1" aria-label="Листать вперёд">${ARROW}</button></span></h3><div class="sns">${l.join('')}</div></section>` : '';
-  const ends = () => app.querySelectorAll('.row').forEach(r => { const e = r.querySelector('.sns'), [a, b] = r.querySelectorAll('h3 button'), max = e.scrollWidth - e.clientWidth; a.parentNode.hidden = max < 4; a.disabled = e.scrollLeft < 4; b.disabled = e.scrollLeft > max - 4; });
+  const ends = () => app.querySelectorAll('.row').forEach(r => { const e = r.querySelector('.sns'); if (!e) return; const [a, b] = r.querySelectorAll('h3 button'), max = e.scrollWidth - e.clientWidth; a.parentNode.hidden = max < 4; a.disabled = e.scrollLeft < 4; b.disabled = e.scrollLeft > max - 4; });
   const small = ({ x }) => `<button class="tile" data-act="soon" data-v="${x.id}" data-c="${x.id}">${poster(x)}<span class="tx"><i>${when(x)}</i><span>${esc(x.t)}<small>${esc(short(x))}</small></span></span></button>`;
   function stamp() {
     const at = Object.values(data.ok || {}).sort()[0] || data.at, h = (Date.now() - Date.parse(at)) / 36e5, t = new Date(at), clock = t.toTimeString().slice(0, 5);
@@ -121,7 +121,7 @@ export function soon({ app, sheet, P, M, byId, cat, esc, qt, cta, chip, poster, 
     remind?.(b); $('#hero').prepend(frame(f)); tone(f).then(c => $('#hero')?.style.setProperty('--k', c.k)); tint(sheet); if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0;
   }
   addEventListener('resize', ends); app.addEventListener('scroll', e => { if (e.target.matches?.('.row .sns')) ends(); }, { capture: true, passive: true }); document.addEventListener('visibilitychange', () => { if (!document.hidden && live()) load(); });
-  return { find: id => own.get(id), view() { draw(); load(); if (data) running(); else job?.then(() => running()); }, act: {
+  return { find: id => own.get(id), items: async () => { if (!data) await load(); return [...own.values()]; }, view() { draw(); load(); if (data) running(); else job?.then(() => running()); }, act: {
     soon: v => open(v), soonin: v => open(...v.split('|')), soonmove: v => { const [k, d] = v.split('|'), e = app.querySelector(`[data-row="${k}"] .sns`), w = e.firstElementChild.offsetWidth + 6; e.scrollBy({ left: d * Math.max(1, Math.floor(e.clientWidth / w)) * w, behavior: 'smooth' }); }, soontype: v => { type = v; all = false; const y = scrollY; draw(); scrollTo(0, y); }, soonall: () => { all = true; const y = scrollY; draw(); scrollTo(0, y); }, soonload: () => { fail = false; draw(); load(); },
     soonno: async id => { await save([{ c: 'skip', k: id, v: { why: 'no', r: 'soon', at: Date.now() } }]); sheet.close(); toast('Убрал из «Скоро»'); const y = scrollY; draw(); scrollTo(0, y); } } };
 }

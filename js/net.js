@@ -6,13 +6,17 @@ const KEY = 'zaidet-state', EXTRA = 'zaidet-custom', PARTS = 256;
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const write = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 const safe = u => /^https:\/\//.test(u || '') ? u.replace(/[()'"\s<>\\]/g, c => '%' + c.charCodeAt(0).toString(16).padStart(2, '0')) : '';
+export const know = (c, t) => { items = new Map(c.map(x => [x.id, x])); told = t; };
 export const pic = (x, size) => safe(size === 'b' ? x.big || x.img : x.img);
+// фото человека: короткий адрес из сборки → полный, как snap в more.py
+const enc = s => encodeURIComponent(s).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+export const face = u => { const c = /^c:([0-9a-f]\/[0-9a-f]{2})\/([^/\\?#]+)$/.exec(u || ''), t = /^t:(\d+\/\d+)$/.exec(u || ''); return c ? `https://thumb.wikimedia.org/wikipedia/commons/thumb/${c[1]}/${enc(c[2])}/330px-${enc(c[2])}` : t ? `https://static.tvmaze.com/uploads/images/medium_portrait/${t[1]}.jpg` : safe(u); };
 export const extra = (x, d, n) => safe([...d.cast.map(c => c.i), ...d.shots.flatMap(s => [s.s, s.b]), d.trailer ? `https://i.ytimg.com/vi/${d.trailer.id}/hqdefault.jpg` : ''][n]);
 
 // Отпечаток сборки. Хостинг отдаёт старые файлы из кеша минут двадцать, раньше перезагружаться бесполезно
 export const version = async () => { const r = await fetch('ver.json', { cache: 'no-store' }); if (!r.ok) return ''; const d = await r.json(); return Date.now() - d.at > 15e5 ? d.v : ''; };
 const state = () => read(KEY, { rev: 0, profiles: {} }), LISTS = ['ratings', 'pairs', 'traits', 'watch', 'skip', 'nodub', 'meta', 'play'];
-let items, have; // items — база, чтобы искать тайтл по номеру; have — в каких частях есть источники видео
+let items, told, have; // items — база, чтобы искать тайтл по номеру; told — ссылки и описания к ней пришли; have — в каких частях есть источники видео
 // Источники видео. Сначала витрина в Firebase: администратор что-то отключил, и у всех это пропало сразу, без новой публикации. Не ответила или ещё не включена — копия из последней сборки
 const SHOP = CONFIG ? `https://firestore.googleapis.com/v1/projects/${CONFIG.projectId}/databases/(default)/documents/play/` : '';
 const doc = async n => { const r = await fetch(SHOP + n, { signal: AbortSignal.timeout(6000) }); if (!r.ok) throw new Error('HTTP ' + r.status); return JSON.parse((await r.json()).fields.data.stringValue); };
@@ -20,7 +24,7 @@ const copy = async n => { const r = await fetch(`data/play/${n}.json`); if (!r.o
 const shop = async () => { try { if (SHOP) return { live: (await doc('have')).v }; } catch {} return copy('have'); };
 export async function api(path, body) {
   const s = state();
-  if (path === '/api/catalog') { const r = await fetch('data/catalog.json'); if (!r.ok) throw new Error('База не загрузилась'); const c = await r.json(); items = new Map(c.map(x => [x.id, x])); return c; }
+  if (path === '/api/base' || path.startsWith('/api/text')) { const r = await fetch(`data/${path.slice(5, 9)}.json`, path.endsWith('?again') ? { cache: 'reload' } : {}); if (!r.ok) throw new Error('База не загрузилась'); return r.json(); }
   if (path === '/api/people') { const r = await fetch('data/people.json'); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
   if (path === '/api/remind') { const r = await fetch('data/remind.json'); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
   if (path === '/api/soon') { // свежий список кладёт GitHub Actions в ветку soon, рядом лежит запасной из последней сборки
@@ -37,8 +41,9 @@ export async function api(path, body) {
     return ((live ? live[n] ? await doc(n) : {} : H.includes(n) ? await copy(n) : {})[id] || []).filter(sane);
   }
   if (path.startsWith('/api/like/')) { const id = path.slice(10), r = await fetch(`data/like/${part(id)}.json`); return r.ok ? (await r.json())[id] || [] : []; }
+  if (path.startsWith('/api/man/')) { const [n, bio] = path.slice(9).split('/'), v = await person(+n); return bio ? about(v) : v; }
   if (path.startsWith('/api/find?q=')) return find(decodeURIComponent(path.slice(12)));
-  if (path.startsWith('/api/more/')) { const id = path.slice(10), x = items?.get(id) || read(EXTRA, []).find(q => q.id === id); if (!x) throw new Error('нет такого тайтла'); return more(x); }
+  if (path.startsWith('/api/more/')) { const id = path.slice(10); await told; const x = items?.get(id) || read(EXTRA, []).find(q => q.id === id); if (!x) throw new Error('нет такого тайтла'); return more(x); }
   throw new Error('не умею: ' + path);
 }
 // копия вкуса: перенести на другое устройство или сохранить на всякий случай
@@ -126,7 +131,25 @@ async function anime(x, run) {
 }
 async function more(x) {
   const err = [], run = async (name, f) => { try { return await f(); } catch (e) { err.push(name + ': ' + (e.code || e.name)); return null; } };
-  return { ...await (/^a\d+$/.test(x.id) ? anime : live)(x, run), err };
+  const [d, c] = await Promise.all([(/^a\d+$/.test(x.id) ? anime : live)(x, run), run('Каст', () => cast(x.id))]); return { ...credit(d, c), err };
+}
+// ——— полный каст и страницы людей: всё собрано заранее (tools/credits.py), лежит частями. Правила те же, что credit и brief в more.py ———
+const MEN = 2048, CAST = 1024, keep = new Map(), bit = u => { if (!keep.has(u)) keep.set(u, get(u).catch(e => { keep.delete(u); if (e.code === 404) return {}; throw e; })); return keep.get(u); };
+const cast = async id => (await bit(`data/cast/${part(id, CAST)}.json`))[id] || null, person = async n => { const v = (await bit(`data/man/${n % MEN}.json`))[n]; if (!v) throw new Error('нет такого человека'); return v; };
+const same = n => (n || '').toLowerCase().replace(/ё/g, 'е').replace(/э/g, 'е').split(/[^a-zа-я]+/).filter(Boolean).sort().join(' '), MADE = { 'Режиссёр': 'd', 'Создатель': 'c', 'Автор оригинала': 'c', 'Сценарий': 'w' };
+function credit(d, c) {
+  if (!c) return d; const who = new Map([...'dcw'].flatMap(k => c[k] || []).map(([n, h]) => [same(n), h])); d = { ...d };
+  if (d.castT === 'Герои') { const v = new Map([...c.cast].reverse().flatMap(a => [a[0], a[5]].filter(Boolean).map(n => [same(n), a[2]]))); d.cast = d.cast.map(a => v.has(same(a.r)) ? { ...a, h: v.get(same(a.r)) } : a); }
+  else if (c.cast.length >= Math.min(3, d.cast.length)) d.cast = c.cast.map(a => ({ n: a[0], r: a[1] + (a[4] && d.castT === 'В ролях' ? ' (голос)' : ''), i: face(a[3]), f: a[3], h: a[2] }));
+  const own = new Set(d.crew.map(a => a[0])), order = ['Режиссёр', 'Создатель', 'Автор оригинала', 'Сценарий', 'Композитор', 'Студия'], at = k => order.includes(k) ? order.indexOf(k) : 9;
+  const crew = d.crew.map(([k, v]) => { const L = c[MADE[k]] || [], M = v.split(', ').map(n => [n, who.get(same(n)) ?? null]); return M.some(a => a[1] != null) ? [k, v, M] : L.length ? [k, L.map(a => a[0]).join(', '), L] : [k, v]; });
+  for (const [k, z] of [['Режиссёр', 'd'], ['Создатель', 'c'], ['Сценарий', 'w']]) if (!own.has(k) && c[z]?.length && !(k === 'Создатель' && own.has('Автор оригинала'))) crew.push([k, c[z].map(a => a[0]).join(', '), c[z]]);
+  d.crew = crew.sort((a, b) => at(a[0]) - at(b[0])); return d;
+}
+async function about(v) { // вступление статьи без скобок: даты и английское имя на странице уже есть
+  if (!v.w) return { t: '' }; const s = Object.values((await wiki({ titles: v.w, prop: 'extracts', exintro: 1, explaintext: 1, redirects: 1 })).query?.pages || {})[0]?.extract || ''; let out = '', deep = 0;
+  for (const c of s) { if (c === '(') deep++; if (!deep) out += c; if (c === ')' && deep) deep--; }
+  return { t: cut(out.split('\n').map(p => p.replace(/\s+([,.;:])/g, '$1').replace(/\s+/g, ' ').replace(/\u0301/g, '').trim()).filter(Boolean), 620), u: 'https://ru.wikipedia.org/wiki/' + encodeURIComponent(v.w.replace(/ /g, '_')) };
 }
 
 // ——— поиск того, чего нет в базе ———
