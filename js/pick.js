@@ -103,7 +103,7 @@ export function three(list, models) {
 }
 const BAD = { D: 'мрачновато', H: 'юмор может быть не твой', A: 'экшена немного', P: 'темп неспешный', K: 'раскачивается не сразу', M: 'сюжет простой', E: 'давит на эмоции', R: 'много романтики', G: 'жестоко', O: 'герой не силач', W: 'камерная история', F: 'местами жутко', Z: 'слишком уютное', S: 'картинка скромная', X: 'странноватое', C: 'героев много, одного главного нет' };
 export function why(x, m, byId) {
-  const b = m.because(x), good = b.filter(q => q.y >= 8 && q.k > .2).slice(0, 2).map(q => ({ t: byId.get(q.id).t, y: q.y })), bad = b.slice(0, 2).find(q => q.y <= 6 && q.k > .35);
+  const b = m.because(x), good = b.filter(q => q.y >= 8 && q.k > .2).slice(0, 2).map(q => ({ id: q.id, t: byId.get(q.id).t, y: q.y })), bad = b.slice(0, 2).find(q => q.y <= 6 && q.k > .35);
   const c = m.sides[med(x)].map((w, i) => ({ i, c: w * x.v[i], w })), up = c.filter(q => q.c > .025 && x.v[q.i] > 0 && q.w > 0).sort((a, b) => b.c - a.c).slice(0, 3).map(q => TRAITS[q.i]);
   const K = Object.keys(T), dn = c.filter(q => q.c < -.05).sort((a, b) => a.c - b.c)[0], risk = [];
   if (x.r) risk.push(x.r); if (bad) risk.push(`Похоже на «${byId.get(bad.id).t}», а он у тебя ${mark(bad.y)}.`);

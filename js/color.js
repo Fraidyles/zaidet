@@ -20,7 +20,7 @@ const near = hex => { const c = [1, 3, 5].map(k => parseInt(hex.slice(k, k + 2),
 export function colors(x) {
   if (mem.has(x.id)) return mem.get(x.id);
   const job = new Promise(done => {
-    if (WEB && /shikimori/.test(x.img)) return done(x.hue ? near(x.hue) : plain(x.id)); // источник не даёт прочитать цвет с картинки, берём записанный
+    if (WEB && (x.hue || /shikimori/.test(x.img))) return done(x.hue ? near(x.hue) : plain(x.id)); // источник не даёт прочитать цвет с картинки, берём записанный
     if (!x.img) return done(plain(x.id)); const im = new Image(), late = setTimeout(() => done(plain(x.id)), 6000);
     im.onload = () => { clearTimeout(late); try { const w = 36, h = 52, cv = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0, w, h);
       const d = g.getImageData(0, 0, w, h).data, m = new Map(); for (let k = 0; k < d.length; k += 4) { const key = (d[k] >> 5) * 64 + (d[k + 1] >> 5) * 8 + (d[k + 2] >> 5), q = m.get(key) || { c: [0, 0, 0], n: 0 }; q.n++; for (let j = 0; j < 3; j++) q.c[j] += d[k + j]; m.set(key, q); }

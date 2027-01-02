@@ -4,6 +4,7 @@
 Каждый источник сам по себе: упал один — его строки остаются из прошлого файла, остальные обновляются. Запускают server.py и GitHub Actions."""
 import calendar, collections, datetime as dt, json, os, re, sys, threading, time, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import sharp
 
 UA = {'User-Agent': 'movie-picker/1.0', 'Accept': 'application/json'}
 AHEAD, BACK, DONE = 400, 14, 45  # на сколько дней смотрим вперёд, сколько держим уже вышедшее и сколько — сезоны, которые вышли целиком
@@ -63,12 +64,22 @@ def alive(u):  # картинка на месте? 404 — нет, а если �
     except Exception: return True
 
 
+def sharper(L):  # у TVmaze обычная картинка 210 точек, на хорошем экране это мыло: берём постер по номеру IMDb или оригинал, если он не тяжёлый
+    def one(x):
+        if 'medium_portrait' not in (x.get('img') or ''): return
+        u = sharp.HUB % sharp.code(x) if x.get('tt') else ''
+        if u and sharp.head(u): x['img'] = u
+        elif 1 < (sharp.head(x.get('big') or x['img']) or 0) < sharp.HEAVY: x['img'] = x.get('big') or x['img']
+    with ThreadPoolExecutor(6) as ex: list(ex.map(one, L))
+    return L
+
+
 def posters(L):  # у невышедшего постер появляется не везде сразу: Cinemeta, картинки TVmaze, последним — кадр оттуда же; ничего нет — страница пишет название крупно
     def one(x):
         hub = lambda k, n: 'https://live.metahub.space/%s/%s/tt%s/img' % (k, n, x['tt'])
         if x.get('img') and 'metahub' not in x['img']: return
         x['img'] = x['big'] = ''
-        if x.get('tt') and alive(hub('poster', 'small')): x['img'], x['big'] = hub('poster', 'small'), hub('poster', 'medium'); return
+        if x.get('tt') and alive(hub('poster', 'small')): x['img'], x['big'] = hub('poster', 'medium'), hub('poster', 'large'); return
         if x['src'] == 'tv':
             try: P = sorted((i for i in get('https://api.tvmaze.com/shows/%s/images' % x['id'][1:], wait=15) if i.get('type') in ('poster', 'background')), key=lambda i: (i['type'] != 'poster', not i.get('main')))
             except Exception: P = []
@@ -139,7 +150,7 @@ class Soon:
         fresh.sort(key=lambda x: -x.get('hype', 0)); fresh = [x for x in fresh if x.get('hype', 0) >= 55][:140]
         try: self.rus(fresh, [x for x in fresh if x.get('tt')])
         except Exception as e: print('русские названия сериалов:', type(e).__name__, file=sys.stderr)
-        posters([x for x in out + fresh if not x.get('img')]); return out + fresh
+        posters([x for x in out + fresh if not x.get('img')]); return sharper(out + fresh)
 
     def rus(self, all_, L):  # русские названия и описания: Wikidata и русская Википедия
         if not L: return
@@ -164,7 +175,7 @@ class Soon:
 
     # ——— аниме
     def anime(self):
-        F = 'id name russian kind status airedOn{year month day date} releasedOn{date} episodes episodesAired nextEpisodeAt score duration genres{russian} poster{mainUrl originalUrl} franchise related{relationKind anime{id}} description fandubbers videos{url kind name}'
+        F = 'id name russian kind status airedOn{year month day date} releasedOn{date} episodes episodesAired nextEpisodeAt score duration genres{russian} poster{main2xUrl originalUrl} franchise related{relationKind anime{id}} description fandubbers videos{url kind name}'
         page = lambda st, n: get('https://shikimori.io/api/graphql', {'query': '{animes(status:"%s",order:popularity,limit:50,page:%d,kind:"tv,movie,ona,tv_special,ova"){%s}}' % (st, n, F)})['data']['animes']
         with ThreadPoolExecutor(3) as ex: got = [a for r in ex.map(lambda q: page(*q), [('anons', n) for n in range(1, 7)] + [('ongoing', n) for n in range(1, 5)] + [('latest', n) for n in range(1, 4)]) for a in r]
         got = list({a['id']: a for a in got}.values()); exact = {}
@@ -201,7 +212,7 @@ class Soon:
             yt = [re.search(r'(?:youtu\.be/|v=|embed/)([\w-]{11})', v['url'] or '') for v in a['videos'] if v['kind'] == 'pv']; yt = [q[1] for q in yt if q]
             sn = re.search(r'(\d+)(?:nd|rd|th|st) Season|Season (\d+)', a['name']) or re.search(r'(?<!Часть)(?<!Фильм)\s(\d{1,2})(?:\. Часть \d+)?$', a['russian'] or ''); g = genres([q['russian'] for q in a['genres']])
             out.append(self.item('a' + i, 'anime', a['russian'] or a['name'], d, dp, o=a['name'], film=a['kind'] == 'movie', of=of, kin=[x['id'] for x in kin[:12]], done=over, new=ep == 1 and not over, e=ep if a['kind'] != 'movie' and not over else 0, n=int(next(q for q in sn.groups() if q)) if sn and a['kind'] != 'movie' else 0, y=int(d[:4]) if d else 0, src='anime', g=g, c=land(m.get('countryOfOrigin') or (me or {}).get('c') or 'JP'),
-                                 min=a['duration'] or (100 if a['kind'] == 'movie' else 24), all=a['episodes'], p=cut(tidy(plain(a['description'])), 420), url='https://shikimori.io/animes/' + i, img=https((a['poster'] or {}).get('mainUrl')) or https((m.get('coverImage') or {}).get('large')), big=https((a['poster'] or {}).get('originalUrl')) or https((m.get('coverImage') or {}).get('extraLarge')), hype=round(hype), tr=yt[0] if yt else '', tt=(me or {}).get('tt'), dub=bool(a['fandubbers'])))
+                                 min=a['duration'] or (100 if a['kind'] == 'movie' else 24), all=a['episodes'], p=cut(tidy(plain(a['description'])), 420), url='https://shikimori.io/animes/' + i, img=https((a['poster'] or {}).get('main2xUrl')) or https((m.get('coverImage') or {}).get('large')), big=https((a['poster'] or {}).get('originalUrl')) or https((m.get('coverImage') or {}).get('extraLarge')), hype=round(hype), tr=yt[0] if yt else '', tt=(me or {}).get('tt'), dub=bool(a['fandubbers'])))
         return out
 
     # ——— фильмы и полнометражные мультфильмы
@@ -242,13 +253,13 @@ class Soon:
                 x['g'] = genres(g); x['toon'] = 1 if 'Animation' in g else 0; x['min'] = int((re.match(r'\d+', str(m.get('runtime') or '')) or [110])[0]) or 110; x['doc'] = 1 if 'Documentary' in g else 0
                 if tr: x['tr'] = tr[0]
                 if m.get('description') and len(m['description']) > 60: x['en'] = cut(plain(m['description']), 400)
-                x['img'] = 'https://live.metahub.space/poster/small/tt%s/img' % x['tt']; x['big'] = 'https://live.metahub.space/poster/medium/tt%s/img' % x['tt']
+                x['img'] = 'https://live.metahub.space/poster/medium/tt%s/img' % x['tt']; x['big'] = 'https://live.metahub.space/poster/large/tt%s/img' % x['tt']
                 rel = (m.get('released') or '')[:10]  # Cinemeta знает, что фильм давно вышел, — не верим будущей дате без русской
                 if rel and rel < str(self.today - dt.timedelta(days=45)) and not x.get('where'): x['d'] = 'x'
         L = [x for x in L if x['d'] != 'x' and not x['doc']]
         try: self.story([x for x in L if x.get('rw')])
         except Exception as e: print('описания фильмов:', type(e).__name__, file=sys.stderr)
-        return posters(L)
+        return sharper(posters(L))
 
 
 def build(cat, old, now=None, only=()):

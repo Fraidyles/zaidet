@@ -8,7 +8,9 @@ function photo(x, s) {
   if (typeof s !== 'string') { x.img = s[0]; if (s.length > 1) x.big = s[1]; return; }
   const k = s[0], r = s.slice(1);
   if (k === 't' || k === 'T') { x.img = TVM + 'medium_portrait/' + r; if (k === 't') x.big = TVM + 'original_untouched/' + r; }
-  else if (k === 'a') { const p = `https://shikimori.io/uploads/poster/animes/${x.id.slice(1)}/`; x.img = `${p}main-${r.slice(0, 32)}.webp`; x.big = `${p}${r.slice(32)}.jpeg`; }
+  else if (k === 'h') { x.img = `${META}medium/tt${x.tt}/img`; x.big = TVM + 'original_untouched/' + r; }
+  else if (k === 'o') x.img = TVM + 'original_untouched/' + r;
+  else if (k === 'a') { const p = `https://shikimori.io/uploads/poster/animes/${x.id.slice(1)}/`; x.img = `${p}main_2x-${r.slice(0, 32)}.webp`; x.big = `${p}${r.slice(32)}.jpeg`; }
   else x.img = `${META}${SIZE[k]}/tt${r || x.tt}/img`;
 }
 function link(x, s) {

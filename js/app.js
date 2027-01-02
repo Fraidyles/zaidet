@@ -14,6 +14,7 @@ import * as people from './people.js';
 import { GROUPS, NOTS, WAYS, MOODWAYS, wayName, useful, pass, query, label, slow, start, lead, mute } from './catalog.js';
 import { box, group, minus, person, choice, folk, chosen, needPeople } from './filter.js';
 import * as card from './card.js';
+import * as whys from './why.js';
 import { WANTS, nearly, offers } from './but.js';
 import * as eps from './epscore.js';
 import * as remind from './remind.js';
@@ -90,7 +91,7 @@ let tt; const toast = (t, undo) => { const e = $('#toast'); e.textContent = t; i
 const pct = p => Math.round(p * 100);
 const dur = m => m < 60 ? m + ' мин' : (h => h < 10 ? h.toFixed(1).replace('.0', '').replace('.', ',') : Math.round(h))(m / 60) + ' ч';
 const meta = x => [kindName(x), x.y, x.film ? dur(x.min) : x.ep ? pl(x.ep, 'серия', 'серии', 'серий') + (x.all > x.ep ? ` в 1-м сезоне, всего ${x.all}` : '') + ', ' + dur(firstLen(x)) : x.all ? pl(x.all, 'серия', 'серии', 'серий') + ' всего' : ''].filter(Boolean).join(' · ') + (x.on ? ' · ещё выходит' : '');
-const poster = (x, c = '', big) => `<span class="po ${c}${x.img ? '' : ' no'}" data-c="${x.id}" ${big && x.img && any(x.id) ? `style="background-image:url(${pic(x, 's')})"` : ''}><em>${esc(x.img ? x.t : x.o || x.t)}</em>${x.img ? `<img src="${any(x.id) ? esc(pic(x, big ? 'b' : 's')) : esc(x.img)}" alt="" ${big ? '' : 'loading="lazy"'} onerror="this.parentNode.classList.add('bad');this.remove()">` : ''}</span>`;
+const poster = (x, c = '', big) => `<span class="po ${c}${x.img ? '' : ' no'}" data-c="${x.id}" ${big && x.img && any(x.id) ? `style="background-image:url(${pic(x, 's')})"` : ''}><em>${esc(x.img ? x.t : x.o || x.t)}</em>${x.img ? `<img src="${any(x.id) ? esc(pic(x, big ? 'b' : 's')) : esc(x.img)}" alt="" ${big ? '' : 'loading="lazy"'} onerror="${!big && x.big && any(x.id) ? `this.onerror=()=>{this.parentNode.classList.add('bad');this.remove()};this.src='${esc(pic(x, 'b'))}'` : `this.parentNode.classList.add('bad');this.remove()`}">` : ''}</span>`;
 // каждому элементу с data-c — цвета его постера
 const any = id => byId.get(id) || ahead.find(id), tint = (root = document) => { root.querySelectorAll('[data-c]').forEach(async e => { const x = any(e.dataset.c); if (x) paint(e, await deep(x)); }); root.querySelectorAll('[data-still]').forEach(async e => { const x = any(e.dataset.still); if (x) paint(e, await tone(x)); }); };
 // картинка в половину экрана и меньше: кадр, а если его нет — постер
@@ -197,12 +198,9 @@ const imdb = x => x.im ? [x.im, 'IMDb'] : x.id[0] === 'a' && x.sc ? [x.sc, 'Shik
 const gist = x => { const size = x.film ? dur(x.min) : x.k !== 'anime' && x.seasons > 1 ? pl(x.seasons, 'сезон', 'сезона', 'сезонов') : x.ep || x.all ? pl(x.ep || x.all, 'серия', 'серии', 'серий') : '', g = (x.g || []).slice(0, 3).join(', ').toLowerCase(); return `<p class="gist">${g ? `<b>${esc(cap1(g))}</b>` : ''}<span>${cap1([kindName(x), x.y, size, x.dub === 'maybe' ? 'озвучку проверь' : ''].filter(Boolean).join(', '))}</span></p>`; };
 const two = (n, label, x, small = '') => { const r = imdb(x); return `<div class="two"><p><b>${n}</b> <span>${label}${small ? `<small>${small}</small>` : ''}</span></p>${r ? `<p><b>${num(r[0])}</b> <span>${r[1]}</span></p>` : ''}</div>`; };
 const brief = x => { const size = x.film ? dur(x.min) : x.ep || x.all ? pl(x.ep || x.all, 'серия', 'серии', 'серий') : ''; return `${kindName(x)}${size ? ', ' + size : ''}${slow(x) ? ', ' + start(x)[0] : ''}${x.dub === 'maybe' ? ', озвучку проверь' : ''}`; };
-function facts(x, ps, chances) {
-  const w = why(x, M(ui.who[0]), byId), [dc, dt] = dub(x), bill = [], b = (l, v) => bill.push(`<i>${l}</i> ${v}`);
-  if (ps.length > 1) b('шансы', ps.map((p, j) => `${esc(p.name)} ${pct(chances[j])}%`).join(', '));
-  if (w.good.length) b('близко к', w.good.map(g => esc(g.t)).join(' <i>и</i> ')); if (w.up.length) b('за тебя', w.up.join(', ')); if (dc === 'ok') { const d = dt.replace(/^Озвучка есть: /, ''); b(d === dt ? 'язык' : 'озвучили', esc(d === dt ? dt.replace('Русская озвучка подтверждена', 'есть русская озвучка') : d)); }
-  return `<p class="bill">${bill.join(' ')}</p>${start(x) ? `<p><b>Начало.</b> ${start(x)[1]}${x.gw ? ': ' + esc(x.gw[0].toLowerCase() + x.gw.slice(1)) : ''}.</p>` : ''}${lead(x) ? `<p><b>Герои.</b> ${lead(x)}.</p>` : ''}${w.risk.length ? `<p><b>Риск.</b> ${esc(w.risk.join(' '))}</p>` : ''}${dc === 'ok' ? '' : `<p><b>Озвучка.</b> ${esc(dt.replace(/^Озвучка почти/, 'Почти').replace(/^Озвучку проверь: не/, 'Не'))}. <a href="https://www.google.com/search?q=${encodeURIComponent(x.t + ' ' + (x.y || '') + ' русская озвучка')}" target="_blank" rel="noopener">Проверить</a></p>`}${x.film && !(x.lo > 1) ? '' : `<p>${x.film ? '' : esc(cap1(meta(x))) + '.'}${x.lo > 1 ? ' Тайтл редкий, знаю его только по описанию, поэтому прогноз грубее.' : ''}</p>`}`;
-}
+// озвучка: подтверждённая встаёт к создателям, сомнительная — строкой под причинами, её надо проверить
+const voice = x => { const [c, t] = dub(x); return c !== 'ok' ? null : x.dub === 'native' ? ['Язык', 'Русский'] : t.startsWith('Озвучка есть: ') ? ['Озвучили', t.slice(14)] : ['Озвучка', 'Есть русская']; };
+const notes = x => { const [c, t] = dub(x); return `${c === 'ok' ? '' : `<p class="nt"><b>Озвучка.</b> ${esc(t.replace(/^Озвучка почти/, 'Почти').replace(/^Озвучку проверь: не/, 'Не'))}. <a href="https://www.google.com/search?q=${encodeURIComponent(x.t + ' ' + (x.y || '') + ' русская озвучка')}" target="_blank" rel="noopener">Проверить</a></p>`}${x.lo > 1 ? '<p class="nt">Тайтл редкий, знаю его только по описанию, поэтому прогноз грубее.</p>' : ''}`; };
 const manLine = h => `<p class="got"><b>${esc(h.all[0].name)}</b>${people.role(h.all[0]) ? ', ' + people.role(h.all[0]) : ''}${ui.got ? '. Ещё понял: ' + esc(ui.got) : ''}. <button class="txt" data-act="person" data-v="${h.all[0].i}">Все работы: ${h.all[0].n}</button>${h.all.slice(1, 3).map(p => ` <button class="txt" data-act="whoq" data-v="${p.i}">${esc(p.name)}</button>`).join('')}</p>`;
 const picking = () => { const e = $('#res'); e?.classList.toggle('fil', !!ui.words && cur.length > 0); e?.classList.toggle('dim', !!ui.words || (ui.text && (ui.named?.length > 0 || ui.tale?.length > 0)) || !cur.length); }; // пока выбирают фильтры, описание не мешает: внизу видно, что нашлось
 // выбранные в фильтре люди: одной строкой, со ссылкой на все их работы
@@ -325,7 +323,12 @@ const kins = new Map(), kin8 = async id => { if (!kins.has(id)) kins.set(id, awa
 const alike = async x => { const c = ctx(new Set([kind(x)])), ok = y => y && y.id !== x.id && !y.pre && !y.rec && !(x.fam && y.fam === x.fam) && !c.ban(y), g = new Set(x.g || []), l = (await kin8(x.id)).map(i => [byId.get(i.slice(1)), i[0] === 'r' && x.film ? 'тот же режиссёр' : WHYL[i[0]]]).filter(a => ok(a[0]));
   const v = l.filter(a => !mute(a[0])); return (v.length > 3 ? v : l.length > 3 ? l : cat.filter(y => ok(y) && !mute(y) && kind(y) === kind(x)).map(y => [y, 1.6 * sameTaste(x, y) + (g.size ? 1.8 * (y.g || []).filter(q => g.has(q)).length / Math.max(g.size, (y.g || []).length) : 0) + .004 * (y.pop ?? 0)]).sort((a, b) => b[1] - a[1]).map(a => [a[0], ''])).slice(0, 6); };
 const like = id => `<button class="go hg" data-act="heart" data-v="${id}" aria-pressed="${!!P().watch[id]}">${HEART}<span>${P().watch[id] ? 'В избранном' : 'В избранное'}</span></button>`;
-const det = x => { const ps = ui.who.map(P); return `<h3>Почему тебе</h3>${facts(x, ps, ps.map((_, i) => M(ui.who[i]).predict(x).p))}`; };
+// причины кадрами: pages помнит, что показано в открытой карточке, чтобы картинки встали под свои слова
+let pages = null;
+const reasonsOf = x => { const ps = ui.who.map(P), w = why(x, M(ui.who[0]), byId), V = whys.views(x, w, t => '«' + noYear(t).replace(/«([^»]*)»/g, '„$1“') + '»', ps.length > 1 ? ps.map((p, i) => [p.name, pct(M(ui.who[i]).predict(x).p)]) : []); pages = { V, liked: w.good[0] && byId.get(w.good[0].id) }; return whys.strip(V, esc) + notes(x); };
+let frameq = null; const framed = () => frameq ??= api('/api/frames').catch(() => { frameq = null; return {}; });
+const stillsOf = async x => { const [F, C] = await Promise.all([framed(), reels().catch(() => ({}))]), v = C[x.id] || ''; return whys.stills(x, F[x.id], v.includes(':') ? '' : v); };
+const crewOf = (x, d) => whys.crew(d, voice(x), esc, (n, h) => card.link2(n, h, x.id));
 // кнопки карточки. Отметил серию — перерисовываем только их, остальное на месте
 function deeds(x) {
   const id = x.id, r = P().ratings[id], seen = watched(P(), id), on = series.on(id), go = x.film || on ? '' : `<button class="txt" data-act="now" data-v="${id}">Смотрю сейчас</button>`;
@@ -340,11 +343,11 @@ function openTitle(id) {
   sheet.innerHTML = `<div class="sh film" data-still="${x.id}"><div class="hero" id="hero"><div class="hd">${back}<button class="x" data-act="close">Закрыть</button></div><div><h2>${esc(noYear(x.t))}</h2>${gist(x)}</div></div><div class="shb"><p class="pt" data-p="${x.id}">${esc(x.p || x.d)}</p>${x.rec ? '<p>Это нарезка сериала, лучше смотреть сам сериал.</p>' : ''}${!seen && kin ? `<p>Это та же история, что ${qt(kin.t)}, у тебя ${mark(kin.s)}. Если уже смотрел, отметь.</p>` : x.pre === 'нет' ? '<p>Это продолжение, начала истории в базе нет.</p>' : ''}${!kin && head !== x ? `<p>Это продолжение, начинать с <button class="txt" data-act="title" data-v="${head.id}">${qt(head.t)}</button></p>` : ''}${r?.s ? two(mark(r.s), 'твоя оценка', x) : seen ? two('✓', 'смотрел, без оценки', x) : two(pct(c.p(x)) + '%', ps.length > 2 ? 'зайдёт всем' : ps.length > 1 ? 'зайдёт обоим' : 'зайдёт тебе', x)}
     <div id="mDo" class="mdo">${deeds(x)}</div><div id="mNow" class="mblk"></div><div id="mPlay" class="mblk"></div><div id="adv" class="adv" hidden></div>${mates.extra(id)}
     ${seen || L.some(y => watched(P(), y.id)) || stopped(id) || series.spot(id) ? '<div id="mRem" class="mblk"></div>' : ''}<div id="mTop" class="mblk">${card.waiting}</div><div id="mEps" class="mblk"></div>
-    <section class="blk det">${det(x)}</section>
+    ${reasonsOf(x)}<div id="mCrew" class="mblk">${crewOf(x)}</div>
     <div id="mCast" class="mblk"></div>
-    ${L.length > 1 ? `<section class="blk"><h3>Вся история по порядку</h3><ol class="parts">${L.map((y, i) => `<li ${i > 5 && y !== x ? 'hidden' : ''} ${y === x ? 'aria-current="true"' : ''}><button data-act="title" data-v="${y.id}">${esc(y.t)}</button><small>${[y.y, kindName(y), P().ratings[y.id]?.s ? 'твоя ' + mark(P().ratings[y.id].s) : watched(P(), y.id) ? 'смотрел' : ''].filter(Boolean).join(', ')}</small></li>`).join('')}</ol>${L.length > 6 ? '<button class="txt" data-act="allparts">Все части: ' + L.length + '</button>' : ''}</section>` : ''}
+    ${L.length > 1 ? whys.line(L.map(y => ({ id: y.id, y: y.y, t: y.t, on: y === x, s: [kindName(y), P().ratings[y.id]?.s ? 'твоя ' + mark(P().ratings[y.id].s) : watched(P(), y.id) ? 'смотрел' : ''].filter(Boolean).join(', ') })), esc) : ''}
     ${seen || L.some(y => watched(P(), y.id)) || stopped(id) || series.spot(id) ? '' : '<div id="mRem" class="mblk"></div>'}<section class="blk"><h3>Похожее</h3><div id="mBut" class="ws but"></div><div class="shelf six" id="mLike"></div></section></div></div>`;
-  $('#hero').prepend(frame(x)); tone(x).then(c => { if (open === x.id) $('#hero')?.style.setProperty('--k', c.k); }); tint(sheet); if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; fill(x); offer(x); series.put(x).then(() => recall(x)); recall(x); worth(x, seen || series.on(id)); buts = []; alike(x).then(l => { if (open !== x.id) return; likes = l; drawLikes(l); drawBut(x); });
+  $('#hero').prepend(frame(x)); reels().then(v => spot(x, card.clip(v[x.id])), () => {}); tone(x).then(c => { if (open === x.id) $('#hero')?.style.setProperty('--k', c.k); }); tint(sheet); if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; whys.seek(sheet); whys.all(sheet); fill(x); offer(x); series.put(x).then(() => recall(x)); recall(x); worth(x, seen || series.on(id)); buts = []; alike(x).then(l => { if (open !== x.id) return; likes = l; drawLikes(l); drawBut(x); });
 }
 // «Похоже, но…»: кнопки меняют то же «Похожее», а не добавляют ещё один ряд
 let buts = [], likes = [];
@@ -357,18 +360,27 @@ function drawBut(x) {
 async function worth(x, seen) { if (WEB || x.film) return; const d = await api('/api/eps/' + x.id).catch(() => null), e = $('#mEps'); if (open !== x.id || !e || !d?.s) return; e.innerHTML = eps.block(x, d, seen); eps.wire(e); }
 // ——— просмотр: плеер грузится по первому нажатию, до этого карточка знает только, есть ли что включить ———
 let film = null, going = null;
-const hush = () => { const b = $('.tvb', sheet); if (b?._was != null) { b.innerHTML = b._was; b.hidden = !b._was; b._was = null; } }; // трейлер и фильм разом не играют
+const hush = () => { const b = $('.tvb', sheet); if (b?._was != null) { b.innerHTML = b._was; b.hidden = !b._was; b._was = null; } unroll(); }; // трейлер и фильм разом не играют
+// трейлер на месте большого кадра: кончился или закрыли карточку — кадр возвращается
+let reelq = null; const reels = () => reelq ??= api('/api/clips').catch(e => { reelq = null; throw e; });
+const unroll = () => { const h = $('#hero'); h?.querySelector('iframe')?.remove(); h?.querySelector('.hoff')?.remove(); h?.classList.remove('on'); };
+const spot = (x, t) => { const h = $('#hero'); if (open !== x.id || !h || !t) return; h.querySelector('.htv')?.remove(); h.insertAdjacentHTML('afterbegin', card.spot(t)); };
+addEventListener('message', e => { const h = $('#hero'), w = card.heard(e, h?.querySelector('iframe')); if (w === 'end') unroll(); else if (w === 'bad') { const v = h.querySelector('iframe').dataset.v; unroll(); h.querySelector('.htv')?.remove(); h.querySelector('.hd').insertAdjacentHTML('afterend', `<p class="hoff">Этот ролик закрыли для показа на других сайтах. <a href="https://www.youtube.com/watch?v=${esc(v)}" target="_blank" rel="noopener">Открыть на YouTube</a></p>`); } });
 const cinema = () => going ??= import('./play/player.js').then(m => { film = m.cinema({ esc, pid: () => ui.me, prof: P, write: keep, start: hush }); }).catch(e => { going = null; throw e; });
 const stopped = id => { const q = resume(P(), i => i === id)[0], n = series.next(id); return n && !(q?.at > n.at) ? { id, ep: n, t: 0, d: 0, at: n.at } : q; }; // отметка серии новее места в плеере — включаем со следующей
 const playable = (id, L) => { const q = stopped(id); return q?.ep && !L.some(s => sameEp(s, q.ep)) ? undefined : q; };
+whys.wire(sheet);
 new MutationObserver(() => { if (film?.id() && !film.here()) film.stop(); }).observe(sheet, { childList: true });
 async function offer(x) {
   let L = []; try { L = await sources(x.id); } catch {} const e = $('#mGo'), boss = cloud.my.admin === 'yes' ? `<button class="txt" data-act="srcof" data-v="${x.id}">${L.length ? 'Источники' : 'Добавить источник'}</button>` : ''; if (open !== x.id || !e || film?.id() === x.id) return; if (!L.length) { e.innerHTML = boss; return; } const q = playable(x.id, L);
   sheet.firstElementChild.classList.add('has'); e.innerHTML = cta(!q ? 'Смотреть' : q.ep ? (q.t > 60 ? 'Продолжить: ' : 'Смотреть: ') + epName(q.ep) : q.t > 60 ? 'Продолжить с ' + clock(q.t) : 'Смотреть', 'watchit', x.id) + boss;
 }
 async function fill(x) {
-  let d = null; try { [d] = await Promise.all([info(x.id), told]); } catch {} if (open !== x.id || !$('#mTop')) return; // пока ждали, открыли другое
-  $('#mTop').innerHTML = d ? card.trailer(x, d) + card.about(x, d) : card.failed(x); $('#mCast').innerHTML = d ? card.cast(x, d) + card.shots(x, d) : '';
+  let d = null; const own = reels().catch(() => ({})), { V, liked } = pages, pics = stillsOf(x), box = $('.why', sheet); pics.then(L => open === x.id && whys.paint(box, V.map((_, i) => L[i]))); try { [d] = await Promise.all([info(x.id), told]); } catch {} const v = (await own)[x.id]; if (open !== x.id || !$('#mTop')) return; // пока ждали, открыли другое
+  if (d) { d = { ...d, trailer: card.choose(d.trailer, v) }; if (!$('#hero')?.classList.contains('on')) spot(x, d.trailer); }
+  $('#mTop').innerHTML = d ? card.trailer(x, d) + card.about(x, d) : card.failed(x); if (d) $('#mCrew').innerHTML = crewOf(x, d);
+  const L = await pics, n = d ? whys.taken(V, L, d.shots.length) : 0; if (open !== x.id || !$('#mCast')) return; $('#mCast').innerHTML = d ? card.cast(x, d) + card.shots(x, d, n) : '';
+  whys.paint(box, whys.dress(x, V, L, d ? card.frames(x, d).slice(n ? -n : 0) : [], liked)); // своих кадров мало — берём скриншоты
 }
 
 // ——— экран «Вкус» ———
@@ -476,7 +488,7 @@ const greet = meet({ sheet, P, M, save, cat: () => cat, byId: () => byId, known:
 const folks = folk1({ sheet, esc, chip, pl, poster, tint, won, ctx: () => ctx(), byId: () => byId, behind: () => behind(), soon: () => ahead.items(), open: () => open, premiere: id => { trail.push(open); open = null; ahead.act.soon(id); $('.hd', sheet)?.insertAdjacentHTML('afterbegin', behind()); } });
 const ahead = premieres({ told: () => told, app, sheet, P, M, byId: () => byId, cat: () => cat, esc, qt, cta, chip, poster, scene, frame, gist, tint, tone, toast, save, pl, begun: () => series.tiles(), invite: () => series.invite(), live: () => !!P() && view() === 'soon', remind: b => remind.put($('#mRem'), b) });
 const series = viewing({ app, sheet, P, jot, byId: () => byId, cat: () => cat, esc, qt, cta, pl, tile, scene, tint, toast, open: () => open, hunt: q => byName(shelf(), q.trim().toLowerCase().replace(/ё/g, 'е'), { top: 30 }), rate: id => openRate(id), title: id => act.title(id), touch: x => touched(x), crew: () => ui.who.filter(i => S.profiles[i]), mark: id => cloud.mark(id, 'watch'), redraw: () => { if (view() === 'pick') drawCont(); else if (view() === 'soon') ahead.view(); headline(); } });
-const feed = reel({ app, P, M, cat: () => cat, byId: () => byId, api, esc, noYear, gist, two, pct, scene, tint, cta, ls, toast, calm, film: card.player, act: () => act, save: (...a) => save(...a), no: id => cloud.mark(id, 'no') });
+const feed = reel({ app, P, M, cat: () => cat, byId: () => byId, esc, noYear, gist, two, pct, scene, tint, cta, ls, toast, calm, reels, tube: card.tube, heard: card.heard, act: () => act, save: (...a) => save(...a), no: id => cloud.mark(id, 'no') });
 const free = weekend({ app, P, M, cat: () => cat, byId: () => byId, jot: (c, k, v) => jot(ui.me, c, k, v, true), save: (...a) => save(...a), esc, qt, cta, pl, scene, tint, pct, mark, toast, two, dur, shown: () => cur.map(q => q.x.id) });
 const years = yearly({ app, sheet, P, byId: () => byId, save: (...a) => save(...a), esc, qt, cta, chip, pl, tile, poster, tint, toast, scene, calm, hunt: q => byName(cat, q.trim().toLowerCase().replace(/ё/g, 'е'), { top: 24 }), render: k => render(k) });
 // ——— экран «Избранное» ———
@@ -536,9 +548,10 @@ const act = {
     if (!L?.length) b.innerHTML = `<section class="blk"><p>${L ? 'Источников пока нет.' : 'Плеер не загрузился. Проверь интернет.'}</p>${L ? '' : cta('Попробовать ещё раз', 'watchit', v)}</section>`; else { $('#mGo').innerHTML = ''; film.open(b, byId.get(v), L, playable(v, L)?.ep); } b.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' }); },
   contmove: v => { const e = $('.cts'), w = e.firstElementChild.offsetWidth + 6; e.scrollBy({ left: v * Math.max(1, Math.floor(e.clientWidth / w)) * w, behavior: calm ? 'auto' : 'smooth' }); },
   film: v => film?.act(v), resume: v => { act.title(v); act.watchit(v); },
-  play: v => { const b = $('.tvb', sheet); film?.pause(); b._was ??= b.innerHTML; b.hidden = false; b.innerHTML = card.player(v); b.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' }); },
+  trail: v => { film?.pause(); hush(); const h = $('#hero'), f = card.tube(v); f.dataset.v = v; h.querySelector('.hd').after(f); h.classList.add('on'); sheet.scrollTop = 0; f.focus({ preventScroll: true }); },
+  play: v => { const b = $('.tvb', sheet); film?.pause(); unroll(); b._was ??= b.innerHTML; b.hidden = false; b.innerHTML = card.player(v); b.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' }); },
   rem: (v, b) => remind.show(v, b), but: v => { const x = byId.get(open); buts = buts.includes(v) ? buts.filter(k => k !== v) : [...buts, v]; drawBut(x); drawLikes(buts.length ? nearly(x, buts, cat, butEnv(x)) : likes); $(`#mBut [data-v="${v}"]`)?.focus({ preventScroll: true }); },
-  open: (v, b) => { const e = document.getElementById(v); e.hidden = !e.hidden; b.setAttribute('aria-expanded', !e.hidden); }, allcast: (v, b) => { b.previousElementSibling.querySelectorAll('[hidden]').forEach(e => e.hidden = false); b.remove(); }, allparts: (v, b) => act.allcast(v, b),
+  open: (v, b) => { const e = document.getElementById(v); e.hidden = !e.hidden; b.setAttribute('aria-expanded', !e.hidden); }, allcast: (v, b) => { b.previousElementSibling.querySelectorAll('[hidden]').forEach(e => e.hidden = false); b.remove(); }, rail: (v, b) => whys.turn(+v, b, calm),
   shot: (v, b) => { const on = b.classList.toggle('on'); if (on) b.firstElementChild.src = v; b.scrollIntoView({ block: 'nearest', inline: 'start', behavior: calm ? 'auto' : 'smooth' }); },
   seen: async v => { await save([{ c: 'skip', k: v, v: { why: 'seen', r: 'seen', at: Date.now() } }, { c: 'watch', k: v, v: null }, ...series.off(v)]); openRate(v); ed.seen = true; }, unseen: async v => { ed = null; await save([{ c: 'skip', k: v, v: null }, ...years.op(v, null)]); sheet.close(); toast('Вернул: ты это не смотрел'); render(true); },
   ban: async (v, b) => { const on = b.getAttribute('aria-pressed') !== 'true'; await save([{ c: 'meta', k: v, v: on ? 1 : null }]); b.setAttribute('aria-pressed', on); toast(on ? 'Больше не предлагаю' : 'Снова предлагаю'); },
