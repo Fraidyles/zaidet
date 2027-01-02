@@ -1,5 +1,6 @@
 // Страница человека: кто это, что скоро выйдет, что посмотреть и все работы по годам с ролями. Данные собраны заранее (tools/credits.py), вступление из Википедии берём при открытии.
 import { api, face } from './net.js';
+import { mute } from './catalog.js';
 import { GEN, NOM, when } from './soon.js';
 const WHAT = { d: 'режиссёр', c: 'создатель', w: 'сценарист' }, TABS = [['', 'Всё'], ['av', 'Роли'], ['d', 'Режиссёр'], ['c', 'Создатель'], ['w', 'Сценарист']];
 const words = s => (s || '').toLowerCase().replace(/ё/g, 'е').replace(/э/g, 'е').split(/[^a-zа-я]+/).filter(w => w.length > 1);
@@ -36,7 +37,7 @@ export function man({ sheet, esc, chip, pl, poster, tint, won, ctx, byId, behind
     return Y.map(([y, l]) => `<li><b>${y || 'Без даты'}</b><ul>${l.sort((a, b) => !a[1] - !b[1]).map(w => { const x = byId().get(w[1]), t = x ? x.t : w[2], m = x && (c.mine(x) ? 'твоя ' + c.mine(x) : c.seen(x) ? 'смотрел' : Math.round(c.p(x) * 100) + '%'), s = `<span><strong>${esc(t)}</strong>${did(w).map((q, i) => `<small${i ? ' class="also"' : ''}>${esc(q)}</small>`).join('')}</span>`; return x ? `<li><button data-act="title" data-v="${x.id}">${box(x, t)}${s}<i>${m}</i></button></li>` : `<li class="off">${s}</li>`; }).join('')}</ul></li>`).join('');
   }
   function draw() {
-    const { v, c, n } = cur, base = v.L.map(w => byId().get(w[1])).filter(Boolean), seen = base.filter(x => c.seen(x)), top = base.filter(x => !c.seen(x) && !c.ban(x) && !c.skip(x) && !x.rec).map(x => [x, c.p(x)]).sort((a, b) => b[1] - a[1]).slice(0, 12).map(a => a[0]), tabs = TABS.map(([k, t]) => [k, t, k ? v.L.filter(w => [...k].some(q => w[4].includes(q))).length : v.L.length]).filter(a => a[2] > 1);
+    const { v, c, n } = cur, base = v.L.map(w => byId().get(w[1])).filter(Boolean), seen = base.filter(x => c.seen(x)), top = base.filter(x => !c.seen(x) && !c.ban(x) && !c.skip(x) && !x.rec).map(x => [x, c.p(x)]).sort((a, b) => mute(a[0]) - mute(b[0]) || b[1] - a[1]).slice(0, 12).map(a => a[0]), tabs = TABS.map(([k, t]) => [k, t, k ? v.L.filter(w => [...k].some(q => w[4].includes(q))).length : v.L.length]).filter(a => a[2] > 1);
     sheet.innerHTML = `<div class="sh man" data-man="${n}">${head(v, cur.back)}
       <div class="mh"><span class="face"><em>${esc(initials(v.n))}</em>${v.i ? `<img src="${face(v.i)}" alt="${esc(v.n)}" onerror="this.remove()">` : ''}</span><div><h2>${esc(v.n)}</h2>${v.en ? `<p class="sub" lang="en">${esc(v.en)}</p>` : ''}${facts(v)}<div id="mBio"></div><p class="sub">${pl(v.L.length, 'работа', 'работы', 'работ')}, ${base.length === v.L.length ? 'все есть в базе' : base.length + ' есть в базе'}${seen.length ? `, ты видел ${seen.length}` : ''}.</p></div></div>
       <div id="mNext"></div>

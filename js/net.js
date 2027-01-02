@@ -6,7 +6,7 @@ const KEY = 'zaidet-state', EXTRA = 'zaidet-custom', PARTS = 256;
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const write = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 const safe = u => /^https:\/\//.test(u || '') ? u.replace(/[()'"\s<>\\]/g, c => '%' + c.charCodeAt(0).toString(16).padStart(2, '0')) : '';
-export const know = (c, t) => { items = new Map(c.map(x => [x.id, x])); told = t; };
+export const know = (c, t, more) => { if (!more) items = new Map(); for (const x of c) items.set(x.id, x); told = t; };
 export const pic = (x, size) => safe(size === 'b' ? x.big || x.img : x.img);
 // фото человека: короткий адрес из сборки → полный, как snap в more.py
 const enc = s => encodeURIComponent(s).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
@@ -24,8 +24,9 @@ const copy = async n => { const r = await fetch(`data/play/${n}.json`); if (!r.o
 const shop = async () => { try { if (SHOP) return { live: (await doc('have')).v }; } catch {} return copy('have'); };
 export async function api(path, body) {
   const s = state();
-  if (path === '/api/base' || path.startsWith('/api/text')) { const r = await fetch(`data/${path.slice(5, 9)}.json`, path.endsWith('?again') ? { cache: 'reload' } : {}); if (!r.ok) throw new Error('База не загрузилась'); return r.json(); }
+  if (/^\/api\/(base|text|rest|tail)/.test(path)) { const r = await fetch(`data/${path.slice(5, 9)}.json`, path.endsWith('?again') ? { cache: 'reload' } : {}); if (!r.ok) throw new Error('База не загрузилась'); return r.json(); }
   if (path === '/api/people') { const r = await fetch('data/people.json'); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
+  if (path === '/api/clips') { const r = await fetch('data/clips.json'); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
   if (path === '/api/remind') { const r = await fetch('data/remind.json'); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
   if (path === '/api/soon') { // свежий список кладёт GitHub Actions в ветку soon, рядом лежит запасной из последней сборки
     const [a, b] = await Promise.allSettled(['https://raw.githubusercontent.com/Fraidyles/zaidet/soon/soon.json', 'data/soon.json'].map(async u => { const r = await fetch(u, { signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }));
@@ -40,6 +41,7 @@ export async function api(path, body) {
     if (id === 'titles') return (live ? live.titles ? Object.values(await doc('titles')) : [] : titles || []).filter(work);
     return ((live ? live[n] ? await doc(n) : {} : H.includes(n) ? await copy(n) : {})[id] || []).filter(sane);
   }
+  if (path.startsWith('/api/plot/')) { const r = await fetch(`data/plot/${path.slice(10)}.json`); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
   if (path.startsWith('/api/like/')) { const id = path.slice(10), r = await fetch(`data/like/${part(id)}.json`); return r.ok ? (await r.json())[id] || [] : []; }
   if (path.startsWith('/api/man/')) { const [n, bio] = path.slice(9).split('/'), v = await person(+n); return bio ? about(v) : v; }
   if (path.startsWith('/api/find?q=')) return find(decodeURIComponent(path.slice(12)));
@@ -96,7 +98,8 @@ function cut(ps, lim) { const s = ps.join(' '); if (s.length <= lim) return s; c
 const studio = v => /мосфильм|mosfilm/i.test(v.by) ? v.u === 'https://www.youtube.com/@MosfilmRuOfficial' : /ленфильм|lenfilm|союзмульт|soyuzmult|студи[яи] горького|gorky/i.test(v.by);
 const HOLD = ['fQ200437']; // «Сталкер»: студия пока не ответила, можно ли показывать на других сайтах
 async function live(x, run) {
-  const film = !!x.film, b = await run('Описание', () => story(x.id)) || {}, tv = /^s\d+$/.test(x.id) ? x.id.slice(1) : b.tm || '';
+  const film = !!x.film, b = await run('Описание', () => story(x.id)) || {}, tv = b.tv ?? (/^s\d+$/.test(x.id) ? x.id.slice(1) : b.tm || ''); // tv — когда номер в TVmaze чужой
+ 
   const tq = tv ? run('TVmaze', () => get(`https://api.tvmaze.com/shows/${tv}?embed[]=cast&embed[]=crew&embed[]=images`)) : null, ownYt = [...new Set(b.yt || [])].filter(v => YT.test(v)).slice(0, 4);
   const early = b.im ? trailer(b.im, film, ownYt, run) : null, t = await tq || {}, emb = t._embedded || {}, [tr, L, words] = await (early || trailer(t.externals?.imdb, film, ownYt, run));
   const tc = (emb.cast || []).map(a => ({ n: a.person.name, l: '', r: a.character?.name || '', i: a.person.image?.medium || '' })); let c = b.cast || [];

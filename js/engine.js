@@ -101,6 +101,9 @@ export const mark = s => s ? String(s).replace('.', ',') : ''; // 7.2 → «7,2�
 const LIKE = 7.5; // «зайдёт» = оценка 8 и выше
 
 const ALONE = new Set(); // у кого нет «похожих», отдельное множество не заводим
+// Прогноз заранее считаем только для озвученного: советуем из него, а остальное спрашивают поштучно
+const LOUD = new WeakMap();
+export function spoken(cat) { let c = LOUD.get(cat); if (!c || c.n !== cat.length) { const L = cat.filter(x => x.dub !== 'maybe' && x.dub !== 'no'), same = c && L.length === c.L.length && L.every((x, i) => x === c.L[i]); LOUD.set(cat, c = { n: cat.length, L: same ? c.L : L }); } return c.L; }
 export function prep(cat) {
   // большая база приходит строкой цифр; заодно выравниваем шкалу разных волн разметки по эталону
   for (const x of cat) if (typeof x.f === 'string') { const s = x.f, l = LEVEL[x.w], f = new Array(s.length); for (let i = 0; i < f.length; i++) { const q = s.charCodeAt(i) - 48 - (l?.[i] || 0); f[i] = q < 0 ? 0 : q > 9 ? 9 : q; } x.f = f; }
@@ -141,6 +144,8 @@ const Phi = z => { const t = 1 / (1 + .2316419 * Math.abs(z)), d = .3989423 * Ma
 
 // истории, из которых человек уже что-то оценил: остальные части для него не новые
 // «Уже смотрел» без балла: на вкус не влияет, но больше не предлагаем — ни сам тайтл, ни его продолжения
+// смотрит сейчас: отметка серии (now.js) жива, пока человек не сказал «больше не смотрю» или «уже смотрел»
+export const watching = (p, id) => { const m = p?.meta?.['e:' + id]; return !!m && !m.off && !(p.skip?.[id]?.why === 'seen' && p.skip[id].at > m.at); };
 export const watched = (p, id) => !!p.ratings[id] || p.skip?.[id]?.why === 'seen';
 // Чего человек просил не предлагать вообще (экран «Вкус»). В каталоге остаётся: фильтр «Китай» или поиск по названию
 const G = g => x => !!x.g?.includes(g);

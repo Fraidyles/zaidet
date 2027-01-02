@@ -13,10 +13,10 @@ function score(w, n, lvl) { // каждое слово запроса заним
   for (const q of w) { let b = 0, at = -1; n.forEach((t, i) => { if (used.has(i)) return; const h = hit(q, t, lvl) + (i === last + 1 ? .3 : 0); if (h >= 1 && h > b) { b = h; at = i; } }); if (at < 0) continue; used.add(at); found++; sum += b; if (at === last + 1) order++; last = at; }
   return { found, v: sum / w.length * 10 + order * 2 - (n.length - found) * .8 + (found === n.length && found === w.length ? 14 : 0) };
 }
-export function byName(cat, text, { soft = true, top = Infinity } = {}) {
+export function byName(cat, text, { soft = true, top = Infinity, full = false } = {}) { // full — нужны все слова запроса, опечатки можно
   const w = words(text); if (!w.length || w.join('').length < 2) return [];
   const run = (need, lvl) => { const out = []; for (const x of cat) { let b = null; for (const n of names(x)) { const r = score(w, n, lvl); if (r.found >= need && (!b || r.v > b)) b = r.v; } if (b !== null) out.push([x, b + (x.pop ?? 50) / 18]); } return out.sort((a, b) => b[1] - a[1]).slice(0, top).map(r => r[0]); };
   let L = run(w.length, 0); if (!L.length) L = run(w.length, 1); if (!L.length && soft) L = run(w.length, 2);
-  if (!L.length && soft && w.length > 1) L = run(Math.ceil(w.length * .6), 2).slice(0, 12); // одно слово лишнее или другое
+  if (!L.length && soft && !full && w.length > 1) L = run(Math.ceil(w.length * .6), 2).slice(0, 12); // одно слово лишнее или другое
   return L;
 }

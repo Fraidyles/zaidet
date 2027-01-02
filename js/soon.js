@@ -1,5 +1,5 @@
 // Вкладка «Скоро»: продолжения того, что человек смотрит, и новинки под его вкус. Список собирает tools/soon.py, личное считаем здесь.
-import { prep, kind, kindName, watched, banned, mark } from './engine.js';
+import { prep, kind, kindName, watched, watching, banned, mark } from './engine.js';
 import { api, WEB } from './net.js';
 export const NOM = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'], GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 const iso = (d = new Date()) => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), gap = d => Math.round((Date.parse(d) - Date.parse(iso())) / 864e5);
@@ -19,7 +19,7 @@ function guess(x, cat) {
   const r = w ? f.map(v => v / w) : null; memo.set(key, r); return r;
 }
 
-export function soon({ told, app, sheet, P, M, byId, cat, esc, qt, cta, chip, poster, scene, frame, gist, tint, tone, toast, save, begun, pl, player, live, remind }) {
+export function soon({ told, app, sheet, P, M, byId, cat, esc, qt, cta, chip, poster, scene, frame, gist, tint, tone, toast, save, begun, invite, pl, player, live, remind }) {
   const $ = s => document.querySelector(s); let data = null, own = new Map(), got = 0, job = null, type = 'all', all = false, fail = false, run = new Map(), asked = '', tries = 0;
   const base = x => byId().get(x.of), link = (u, t) => `<a href="${esc(u)}" target="_blank" rel="noopener">${t}</a>`;
   async function load() { // список на сервере обновляется сам; страница перечитывает его раз в час и когда к ней вернулись
@@ -30,10 +30,10 @@ export function soon({ told, app, sheet, P, M, byId, cat, esc, qt, cta, chip, po
     return job;
   }
   // всё, что человек отметил: оценки, «Уже смотрел» без оценки и «Буду смотреть»
-  const touched = p => [...new Set([...Object.keys(p.ratings), ...Object.keys(p.skip).filter(i => p.skip[i]?.why === 'seen'), ...Object.keys(p.watch)])];
+  const touched = p => [...new Set([...Object.keys(p.ratings), ...Object.keys(p.skip).filter(i => p.skip[i]?.why === 'seen'), ...Object.keys(p.watch), ...Object.keys(p.meta || {}).filter(k => k.startsWith('e:')).map(k => k.slice(2)).filter(i => watching(p, i))])];
   // что человек уже смотрит: сама история или любая её часть
   function mine(x, p, fams) {
-    const ids = [x.of, ...(x.kin || [])].filter(Boolean), on = ids.filter(i => watched(p, i) || p.watch[i]); if (!on.length && !(base(x)?.fam && fams.has(base(x).fam))) return null;
+    const ids = [x.of, ...(x.kin || [])].filter(Boolean), on = ids.filter(i => watched(p, i) || p.watch[i] || watching(p, i)); if (!on.length && !(base(x)?.fam && fams.has(base(x).fam))) return null;
     const r = on.map(i => p.ratings[i]?.s).filter(Boolean); return { id: on[0] || x.of, s: r[0] || fams.get(base(x)?.fam) || 0 };
   }
   function split() {
@@ -58,7 +58,7 @@ export function soon({ told, app, sheet, P, M, byId, cat, esc, qt, cta, chip, po
   const big = ({ x, m, rest }) => { const b = face(x, m); return `<button class="sn" data-act="soon" data-v="${x.id}" data-still="${b.id}">${scene(b)}<span><i>${x.done ? 'Вышло целиком' : x.d && gap(x.d) < 0 ? 'Уже вышло' : when(x)}</i><b>${esc(name(x))}</b><small>${esc(cap(part(x)))}</small>${more(rest)}</span></button>`; };
   const old = ({ old: x, v, rest }) => `<button class="sn" data-act="title" data-v="${x.id}" data-still="${x.id}">${scene(x)}<span><i>${x.y}</i><b>${esc(x.t)}</b><small>${esc(cap(kindName(x)))}, тебе ${Math.round(v * 100)}%</small>${more(rest)}</span></button>`;
   // ряд, который листается вправо: стрелками, колесом вбок или пальцем
-  const row = (k, t, l) => l.length ? `<section class="row" data-row="${k}"><h3>${t}<sup>${l.length}</sup><span><button data-act="soonmove" data-v="${k}|-1" aria-label="Листать назад" disabled>${ARROW}</button><button data-act="soonmove" data-v="${k}|1" aria-label="Листать вперёд">${ARROW}</button></span></h3><div class="sns">${l.join('')}</div></section>` : '';
+  const row = (k, t, l, end = '') => l.length ? `<section class="row" data-row="${k}"><h3>${t}<sup>${l.length}</sup><span><button data-act="soonmove" data-v="${k}|-1" aria-label="Листать назад" disabled>${ARROW}</button><button data-act="soonmove" data-v="${k}|1" aria-label="Листать вперёд">${ARROW}</button></span></h3><div class="sns">${l.join('')}${end}</div></section>` : '';
   const ends = () => app.querySelectorAll('.row').forEach(r => { const e = r.querySelector('.sns'); if (!e) return; const [a, b] = r.querySelectorAll('h3 button'), max = e.scrollWidth - e.clientWidth; a.parentNode.hidden = max < 4; a.disabled = e.scrollLeft < 4; b.disabled = e.scrollLeft > max - 4; });
   const small = ({ x }) => `<button class="tile" data-act="soon" data-v="${x.id}" data-c="${x.id}">${poster(x)}<span class="tx"><i>${when(x)}</i><span>${esc(x.t)}<small>${esc(short(x))}</small></span></span></button>`;
   function stamp() {
@@ -91,11 +91,11 @@ export function soon({ told, app, sheet, P, M, byId, cat, esc, qt, cta, chip, po
   const plans = () => { const { cont, fresh } = split(), base = cont.filter(q => !q.x.new1 && !q.x.run), now = landed(base); return { cont: [...base, ...now, ...going([...base])], fresh }; };
   function draw() {
     if (!data) { app.innerHTML = `<section class="page soon"><h1>${fail ? 'Не загрузилось' : 'Собираю премьеры…'}</h1>${fail ? `<p>Список премьер не ответил.</p><div class="acts">${cta('Попробовать ещё раз', 'soonload')}</div>` : ''}</section>`; return; }
-    const { cont, fresh } = plans(), { ready, dated, later } = sort(cont), before = missed(cont), at = new Map([...app.querySelectorAll('.row')].map(r => [r.dataset.row, r.querySelector('.sns').scrollLeft])), k = x => kind(x), L = type === 'all' ? TYPES.slice(1).flatMap(t => fresh.filter(q => k(q.x) === t[0]).slice(0, all ? 400 : t[0] === 'toon' ? 5 : TOP)) : fresh.filter(q => k(q.x) === type).slice(0, all ? 400 : 24);
+    const { cont, fresh } = plans(), { ready, dated, later } = sort(cont), before = missed(cont), at = new Map([...app.querySelectorAll('.soon .row')].map(r => [r.dataset.row, r.querySelector('.sns')?.scrollLeft || 0])), k = x => kind(x), L = type === 'all' ? TYPES.slice(1).flatMap(t => fresh.filter(q => k(q.x) === t[0]).slice(0, all ? 400 : t[0] === 'toon' ? 5 : TOP)) : fresh.filter(q => k(q.x) === type).slice(0, all ? 400 : 24);
     const total = type === 'all' ? fresh.length : fresh.filter(q => k(q.x) === type).length, by = new Map(); L.sort((a, b) => a.x.d < b.x.d ? -1 : a.x.d > b.x.d ? 1 : b.v - a.v); for (const q of L) { const key = q.x.d < iso() ? '0' : gap(q.x.d) < 15 ? '1' : q.x.d.slice(0, 7); by.set(key, [...(by.get(key) || []), q]); }
     const groups = []; for (const [key, l] of [...by].sort((a, b) => a[0] < b[0] ? -1 : 1)) { const g = groups.at(-1); if (g && key > '2' && g.a > '2' && g.l.length < 5) { g.z = key; g.l.push(...l); } else groups.push({ a: key, z: key, l: [...l] }); } // полупустые месяцы склеиваем
     const month = k => NOM[+k.slice(5) - 1], head = g => g.a === '0' ? 'Только что вышло' : g.a === '1' ? 'Ближайшие две недели' : month(g.a) + (g.a !== g.z ? ' — ' + month(g.z).toLowerCase() : '') + (gap(g.z + '-01') > 300 ? ' ' + g.z.slice(0, 4) : '');
-    app.innerHTML = `<section class="page soon">${row('go', 'Продолжить просмотр', begun())}<h1>Твои продолжения</h1>${row('now', 'Уже можно смотреть', [...ready.map(big), ...before.map(old)])}${row('next', 'На подходе', dated.map(big))}${row('later', 'Точной даты пока нет', later.map(q => low(q)))}
+    app.innerHTML = `<section class="page soon">${row('go', 'Сейчас смотрю', begun(), '<button class="sa" data-act="nowadd">Добавить сериал</button>')}${invite()}<h1>Твои продолжения</h1>${row('now', 'Уже можно смотреть', [...ready.map(big), ...before.map(old)])}${row('next', 'На подходе', dated.map(big))}${row('later', 'Точной даты пока нет', later.map(q => low(q)))}
       ${cont.length + before.length ? '' : '<p>У того, что ты отметил, продолжений в планах нет. Чем больше оценок, тем больше я смогу отследить.</p>'}
       <h1>Новое под твой вкус</h1><div class="ws">${TYPES.filter(t => t[0] === 'all' || fresh.some(q => k(q.x) === t[0])).map(t => chip(t[1], t[0] === type, 'soontype', t[0])).join('')}</div>
       ${groups.map(g => `<h3>${head(g)}</h3><div class="shelf">${g.l.map(small).join('')}</div>`).join('') || '<p>Здесь пока пусто.</p>'}

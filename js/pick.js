@@ -1,6 +1,6 @@
 // Подбор: контекст вечера + прогноз вкуса → три варианта, причины, риски и вопросы для уточнения
-import { stories, med, TRAITS, T, total, firstLen, kind, banned, mark } from './engine.js';
-import { slow } from './catalog.js';
+import { stories, spoken, med, TRAITS, T, total, firstLen, kind, banned, watching, mark } from './engine.js';
+import { slow, mute } from './catalog.js';
 import { eq, byName } from './name.js';
 import { words as changes, better, apart, name as wantName } from './but.js';
 
@@ -56,8 +56,8 @@ export const sameTaste = (a, b) => { let d = 0; for (let i = 0; i < 16; i++) d +
 export function able(cat, profs, c, hidden = new Set()) {
   const now = Date.now(), told = stories(cat, profs), need = Object.keys(c.need).length;
   return x => {
-    if (hidden.has(x.id) || x.dub === 'no') return false;
-    if (profs.some(p => p.ratings[x.id] || p.nodub[x.id] || p.watch[x.id] || (p.skip[x.id] && (p.skip[x.id].why !== 'later' || now - p.skip[x.id].at < 6048e5)))) return false;
+    if (hidden.has(x.id) || x.dub === 'no' || !c.raw && mute(x)) return false;
+    if (profs.some(p => p.ratings[x.id] || p.nodub[x.id] || p.watch[x.id] || watching(p, x.id) || (p.skip[x.id] && (p.skip[x.id].why !== 'later' || now - p.skip[x.id].at < 6048e5)))) return false;
     if (x.rec) return false; // нарезка сериала: лучше смотреть сам сериал
     if (x.pre || told.has(x.fam)) return false; // продолжения и пересказы виденного — не находка: они в каталоге под «Продолжения»
     const film = !!x.film, k = kind(x);
@@ -77,7 +77,7 @@ export function able(cat, profs, c, hidden = new Set()) {
   };
 }
 export function rank(cat, models, profs, c, hidden = new Set()) {
-  const out = [], good = able(cat, profs, c, hidden); models.forEach(m => m.warm(cat));
+  const out = [], good = able(cat, profs, c, hidden); models.forEach(m => m.warm(c.raw ? cat : spoken(cat)));
   for (const x of cat) {
     if (!good(x)) continue; const f = fit(x, c.need);
     const pr = models.map(m => m.predict(x)), ps = pr.map(q => q.p), p = ps.length > 1 ? .7 * Math.min(...ps) + .3 * ps.reduce((a, b) => a + b) / ps.length : ps[0];
@@ -148,7 +148,7 @@ export function question(m, prof, cat, byId, n, known) {
     detail() { const L = m.loo().map(o => ({ ...o, r: prof.ratings[o.id] })).filter(o => !(o.r.plus?.length || o.r.minus?.length) && !meta['d:' + o.id]).sort((a, b) => Math.abs(b.y - b.m) - Math.abs(a.y - a.m))[0]; return L && { kind: 'detail', x: byId.get(L.id), y: L.y, m: L.m }; },
     duel() { return nextDuel(m, seenQ); },
     pair() {
-      const used = new Set(Object.values(seenQ).flatMap(p => [p.a, p.b])), told = stories(cat, [prof]), pool = cat.filter(x => !prof.ratings[x.id] && !x.rec && !x.pre && !told.has(x.fam) && !prof.skip[x.id] && !used.has(x.id) && !banned(x, [prof]) && x.dub !== 'no' && x.img).map(x => ({ x, q: m.predict(x) })).sort((a, b) => b.q.p - a.q.p).slice(0, 45);
+      const used = new Set(Object.values(seenQ).flatMap(p => [p.a, p.b])), told = stories(cat, [prof]), pool = cat.filter(x => !prof.ratings[x.id] && !x.rec && !x.pre && !told.has(x.fam) && !prof.skip[x.id] && !used.has(x.id) && !banned(x, [prof]) && !mute(x) && x.img).map(x => ({ x, q: m.predict(x) })).sort((a, b) => b.q.p - a.q.p).slice(0, 45);
       let best = null; for (let i = 0; i < pool.length; i++) for (let j = i + 1; j < pool.length; j++) { const a = pool[i], b = pool[j]; if (a.x.k !== b.x.k && a.x.k !== 'series') continue; const v = m.diffVar({ x: a.x }, { x: b.x }) - .8 * (a.q.m - b.q.m) ** 2; if (!best || v > best.v) best = { v, a: a.x, b: b.x }; }
       return best && { kind: 'pair', ...best, key: `x:${best.a.id}|${best.b.id}` };
     },

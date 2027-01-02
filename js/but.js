@@ -1,5 +1,6 @@
 // «Похоже, но…»: то же, что понравилось, только веселее, короче, новее. Здесь только расчёт, экран рисует app.js, слова из строки поиска разбирает pick.js
 import { T, kind, total } from './engine.js';
+import { mute } from './catalog.js';
 const up = (k, n) => (x, y) => y.f[T[k]] - x.f[T[k]] >= n - .01, down = (k, n) => (x, y) => x.f[T[k]] - y.f[T[k]] >= n - .01;
 // [ключ, кнопка, слова в поиске, условие, какой признак меняем и в сравнении не считаем]. Без кнопки — только для поиска
 export const WANTS = [
@@ -26,7 +27,7 @@ const shared = (x, y) => (x.g || []).filter(g => (y.g || []).includes(g));
 export function nearly(x, wants, cat, { ok = () => true, p = () => .5, kin = [], top = 6 } = {}) {
   const at = new Map(kin.map((id, i) => [id, i])), k = kind(x), out = [];
   for (const y of cat) {
-    if (y === x || kind(y) !== k || !!y.film !== !!x.film || y.pre || y.rec || y.lo === 2 || y.dub === 'no' || (x.fam && y.fam === x.fam) || (y.im || y.sc || 0) < 6.6 || !wants.every(w => better(w, x, y)) || !ok(y)) continue;
+    if (y === x || kind(y) !== k || !!y.film !== !!x.film || y.pre || y.rec || y.lo === 2 || mute(y) || (x.fam && y.fam === x.fam) || (y.im || y.sc || 0) < 6.6 || !wants.every(w => better(w, x, y)) || !ok(y)) continue;
     const g = shared(x, y).length, far = apart(x, y, wants) - 1.3 * g - (at.has(y.id) ? 2.6 : 0) - (y.pop || 0) / 40 - ((y.im || y.sc) - 7) * .5; out.push([y, far]);
   }
   out.sort((a, b) => a[1] - b[1]); // вкус считаем только у ближайших: по всей базе это долго

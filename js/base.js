@@ -1,4 +1,4 @@
-// База приходит столбцами (pack.py), здесь из них снова получаются тайтлы. Описания и ссылки идут вторым файлом: пока его нет, поля пустые
+// База приходит столбцами и частями (pack.py), здесь из них снова получаются тайтлы. Описания и ссылки идут вторым файлом: пока его нет, поля пустые
 const TVM = 'https://static.tvmaze.com/uploads/images/', META = 'https://images.metahub.space/poster/', SIZE = { s: 'small', m: 'medium', l: 'large' };
 function column(c, k, put) { // put(номер, значение)
   const { v, at, one } = c[k]; if (!at) { for (let i = 0; i < put.n; i++) put(i, one ? v : v[i]); return; }
